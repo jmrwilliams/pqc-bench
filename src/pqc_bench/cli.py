@@ -281,7 +281,55 @@ def timing(suite: str, samples: int, html_path: str | None,
 # ---- tls ------------------------------------------------------------------
 
 @main.command()
-def tls() -> None:
-    """Run TLS 1.3 handshake benchmarks (Layer 3)."""
-    click.echo("TLS benchmarks not yet implemented (Layer 3).")
-    raise SystemExit(1)
+@click.option("--samples", "-n", type=int, default=500, show_default=True,
+              help="Handshakes per configuration.")
+@click.option("--html", "html_path", type=click.Path(), default=None,
+              help="Write an HTML report.")
+@click.option("--json", "json_path", type=click.Path(), default=None,
+              help="Write a JSON report.")
+def tls(samples: int, html_path: str | None, json_path: str | None) -> None:
+    """Measure the cost of post-quantum cryptography in TLS 1.3 handshakes.
+
+    Compares classical (X25519 + ECDSA), hybrid (X25519MLKEM768 + ECDSA),
+    and fully post-quantum (X25519MLKEM768 + ML-DSA-65) configurations.
+
+    Reports handshake latency, bytes on the wire, and whether the server's
+    response exceeds the TCP initial congestion window.
+
+    \b
+    Examples:
+      pqc-bench tls                           # quick benchmark (500 handshakes)
+      pqc-bench tls -n 2000 --html report.html   # more samples, HTML report
+      pqc-bench tls --json data.json          # machine-readable output
+    """
+    from pqc_bench.tls.benchmark import run_benchmark, format_terminal, format_summary
+    from pqc_bench.tls.benchmark import to_html, to_json
+    from pqc_bench.timing.environment import capture as capture_env
+
+    env = capture_env()
+
+    click.echo(f"\nRunning TLS 1.3 handshake benchmark ({samples} handshakes per config)...")
+    click.echo("Generating certificates...")
+
+    results = run_benchmark(samples=samples)
+
+    click.echo(format_terminal(results))
+    click.echo("")
+
+    summary = format_summary(results)
+    if summary:
+        click.echo("Bottom line:")
+        click.echo(f"  {summary}")
+        click.echo("")
+
+    env_dict = env.to_dict()
+
+    if html_path:
+        from pathlib import Path
+        Path(html_path).write_text(to_html(results, env_dict), encoding="utf-8")
+        click.echo(f"HTML report: {html_path}")
+
+    if json_path:
+        from pathlib import Path
+        Path(json_path).write_text(to_json(results, env_dict), encoding="utf-8")
+        click.echo(f"JSON report: {json_path}")
