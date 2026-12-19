@@ -11,52 +11,66 @@ pip install pqc-bench   # or: uv sync
 pqc-bench timing
 ```
 
-That's it. It tests OpenSSL's ML-KEM-768 implementation on your machine and tells you whether it leaks:
+That runs 10 tests across ML-KEM and ML-DSA against your installed OpenSSL:
 
 ```
-Testing OpenSSL (via pyca/cryptography)...
-Running 10,000 measurements per class. This may take a moment.
+============================================================
+  OpenSSL ML-KEM
+============================================================
+  ✅ PASS  |t|=   0.3  ML-KEM-768 Decaps   (40µs vs 40µs)
+  ✅ PASS  |t|=   0.6  ML-KEM-1024 Decaps  (56µs vs 56µs)
 
-Target: OpenSSL (via pyca/cryptography)
-Operation: ML-KEM-768 Decaps
-Test: Valid ciphertexts vs Tampered ciphertexts (10,000 samples each)
+============================================================
+  OpenSSL ML-DSA
+============================================================
+  ✅ PASS  |t|=   0.3  ML-DSA-44 Sign    (122µs vs 122µs)
+  ✅ PASS  |t|=   0.3  ML-DSA-65 Sign    (195µs vs 196µs)
+  ✅ PASS  |t|=   0.1  ML-DSA-87 Sign    (249µs vs 249µs)
+  ❌ FAIL  |t|= 106.9  ML-DSA-44 Verify  (34µs vs 3µs)  *
+  ❌ FAIL  |t|= 178.6  ML-DSA-65 Verify  (52µs vs 4µs)  *
+  ❌ FAIL  |t|= 172.7  ML-DSA-87 Verify  (90µs vs 4µs)  *
 
-  Valid ciphertexts               avg 41.6 µs
-  Tampered ciphertexts            avg 41.5 µs
-  Difference                      149 ns
-  Statistical confidence          |t| = 0.4 (pass < 4.5, fail >= 10.0)
+============================================================
+  Calibration
+============================================================
+  ❌ FAIL  |t|= 150.8  Leaky comparison (expected)
+  ✅ PASS  |t|=   2.5  Safe comparison  (expected)
 
-Result: PASS - no timing leak detected with 10,000 samples.
+  10 tests: 6 passed, 0 warnings, 4 failed
 ```
+
+\* ML-DSA Verify FAILs are expected: OpenSSL rejects malformed signatures early (before the expensive math). This is a performance optimization, not a security issue, because the inputs to Verify are public. See the [timing guide](docs/timing-guide.md) for details.
 
 Generate an HTML report you can share with your team:
 
 ```
-pqc-bench timing --target all --html report.html
+pqc-bench timing --suite all --html report.html
 ```
-
-[See a sample report](docs/sample-timing-report.html)
 
 The report includes:
-- **Plain-language explanations** of what was tested and what the results mean
-- **Pass/warn/fail verdicts** for each library tested
-- **A calibration test** using a deliberately broken implementation, proving the harness actually catches leaks
-- **Detailed data** (t-statistics, sample counts, timing averages) for engineers and auditors
+- **10 tests** across ML-KEM decapsulation, ML-DSA signing, ML-DSA verification, and calibration
+- **Plain-language explanations** of what each test means and whether a failure matters
+- **Pass/warn/fail verdicts** with statistical confidence levels
 - **Environment metadata** (OS, CPU, Python, OpenSSL version) for reproducibility
 
-Available targets:
-| Target | Command | What it tests |
-|--------|---------|--------------|
-| OpenSSL | `pqc-bench timing` | ML-KEM in OpenSSL via pyca/cryptography |
-| pqc-bench | `pqc-bench timing -t pqcbench` | Our pure Python implementation |
-| Calibration | `pqc-bench timing -t leaky` | Deliberately broken code (must fail) |
-| All | `pqc-bench timing -t all` | Run everything |
+[See a sample report](docs/sample-timing-report.html) · [Full documentation](docs/timing-guide.md)
 
-Options:
+**What gets tested:**
+| Suite | Tests | What it checks |
+|-------|-------|---------------|
+| OpenSSL ML-KEM | 2 tests (768, 1024) | Does decapsulation leak whether a ciphertext is valid? |
+| OpenSSL ML-DSA | 6 tests (44/65/87 × sign/verify) | Does signing leak message content? Does verify leak validity? |
+| Calibration | 2 tests (leaky + safe) | Is the harness itself working correctly? |
+
+**Options:**
 ```
-pqc-bench timing --samples 50000       # more samples = more confidence
-pqc-bench timing --html report.html    # shareable HTML report
-pqc-bench timing --json data.json      # machine-readable output
+pqc-bench timing                           # all OpenSSL tests (default)
+pqc-bench timing --suite calibration       # just calibration
+pqc-bench timing --suite all               # everything
+pqc-bench timing -n 50000                  # more samples = higher sensitivity
+pqc-bench timing --html report.html        # shareable HTML report
+pqc-bench timing --json data.json          # machine-readable output
+pqc-bench timing --list-tests              # show all available tests
 ```
 
 ### Coming soon: TLS handshake benchmarks

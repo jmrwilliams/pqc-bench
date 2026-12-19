@@ -1,13 +1,29 @@
-"""Timing test targets: the specific PQC operations to test.
+"""Timing test definitions: every operation we can test for leaks.
 
-Each target defines:
-  - How to set up (generate keys, etc.)
-  - Two classes of input
-  - The operation to time
+Each test defines:
+  - A target library and operation
+  - Two classes of input that should take the same time if the code is safe
+  - What the test catches and what it doesn't
 
-Targets:
-  - pqc-bench: our pure Python ML-KEM (expected to leak)
-  - openssl: ML-KEM via pyca/cryptography (should not leak)
+Available test suites:
+
+  OpenSSL ML-KEM (via pyca/cryptography):
+    Tests whether ML-KEM decapsulation leaks information about whether
+    a ciphertext is valid or tampered.  This is the Fujisaki-Okamoto
+    comparison path.  A leak here enables the Guo-Johansson-Nilsson
+    key-recovery attack (CRYPTO 2020).
+
+  OpenSSL ML-DSA (via pyca/cryptography):
+    Tests whether ML-DSA signing leaks information through timing
+    that depends on the message being signed.  ML-DSA Sign uses a
+    rejection loop that runs a variable number of iterations (this is
+    expected and public), but within each iteration the operations
+    must be constant-time.
+
+  Calibration:
+    A deliberately broken comparison that must fail.  Proves the
+    harness is sensitive enough to catch leaks at the configured
+    sample count.  If this passes, your sample count is too low.
 """
 
 from __future__ import annotations
@@ -16,108 +32,38 @@ from pqc_bench.timing.measure import TimingConfig, TimingResult, run_timing_test
 
 
 # ---------------------------------------------------------------------------
-# pqc-bench target (our Python ML-KEM-768)
+# OpenSSL ML-KEM tests
 # ---------------------------------------------------------------------------
 
-def test_pqcbench_decaps(config: TimingConfig | None = None) -> TimingResult:
-    """Test our ML-KEM-768 Decaps for timing leaks.
+def _openssl_mlkem_decaps(param_name: str, key_class_name: str,
+                           config: TimingConfig | None) -> TimingResult:
+    """Test ML-KEM Decaps for timing leaks at a given parameter set."""
+    import importlib
+    mlkem = importlib.import_module("cryptography.hazmat.primitives.asymmetric.mlkem")
+    KeyClass = getattr(mlkem, key_class_name)
 
-    Class A: valid ciphertexts (from honest Encaps)
-    Class B: tampered ciphertexts (one flipped bit)
-
-    Our implementation is NOT constant-time, so this should detect a leak.
-    That's the point: it proves the harness works.
-    """
-    from pqc_bench.mlkem.kem import MLKEM768, decaps_internal, encaps, keygen
-
-    ek, dk = keygen(MLKEM768)
+    sk = KeyClass.generate()
+    pk = sk.public_key()
 
     def make_valid():
-        _, ct = encaps(ek, MLKEM768)
+        _ss, ct = pk.encapsulate()
         return ct
 
     def make_tampered():
-        _, ct = encaps(ek, MLKEM768)
-        ct_bad = bytearray(ct)
-        ct_bad[0] ^= 0x01
-        return bytes(ct_bad)
-
-    def do_decaps(ct):
-        return decaps_internal(dk, ct, MLKEM768)
-
-    return run_timing_test(
-        target_name="pqc-bench (pure Python)",
-        operation_name="ML-KEM-768 Decaps",
-        class_a_name="Valid ciphertexts",
-        class_b_name="Tampered ciphertexts",
-        operation=do_decaps,
-        make_class_a=make_valid,
-        make_class_b=make_tampered,
-        config=config,
-    )
-
-
-# ---------------------------------------------------------------------------
-# OpenSSL target (via pyca/cryptography)
-# ---------------------------------------------------------------------------
-
-def _check_openssl_available() -> str | None:
-    """Check if pyca/cryptography has ML-KEM support.  Returns error or None."""
-    try:
-        from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
-        # Try generating a key to confirm the backend supports it
-        MLKEM768PrivateKey.generate()
-    except ImportError:
-        return (
-            "pyca/cryptography is not installed.  Install it with:\n"
-            "  uv pip install cryptography"
-        )
-    except Exception as e:
-        return f"ML-KEM not supported by OpenSSL backend: {e}"
-    return None
-
-
-def test_openssl_decaps(config: TimingConfig | None = None) -> TimingResult:
-    """Test OpenSSL's ML-KEM-768 Decaps for timing leaks.
-
-    Uses pyca/cryptography, which calls OpenSSL (or AWS-LC/BoringSSL)
-    under the hood.  A well-implemented OpenSSL should pass this test.
-
-    Class A: valid ciphertexts
-    Class B: tampered ciphertexts
-    """
-    err = _check_openssl_available()
-    if err:
-        raise RuntimeError(err)
-
-    from cryptography.hazmat.primitives.asymmetric.mlkem import (
-        MLKEM768PrivateKey,
-    )
-
-    private_key = MLKEM768PrivateKey.generate()
-    public_key = private_key.public_key()
-
-    def make_valid():
-        # encapsulate returns (shared_secret, ciphertext)
-        _ss, ct = public_key.encapsulate()
-        return ct
-
-    def make_tampered():
-        _ss, ct = public_key.encapsulate()
-        ct_bad = bytearray(ct)
-        ct_bad[0] ^= 0x01
-        return bytes(ct_bad)
+        _ss, ct = pk.encapsulate()
+        bad = bytearray(ct)
+        bad[0] ^= 0x01
+        return bytes(bad)
 
     def do_decaps(ct):
         try:
-            return private_key.decapsulate(ct)
+            return sk.decapsulate(ct)
         except Exception:
-            # OpenSSL may raise on invalid ciphertext instead of implicit rejection
             return None
 
     return run_timing_test(
-        target_name="OpenSSL (via pyca/cryptography)",
-        operation_name="ML-KEM-768 Decaps",
+        target_name=f"OpenSSL {param_name}",
+        operation_name=f"{param_name} Decaps",
         class_a_name="Valid ciphertexts",
         class_b_name="Tampered ciphertexts",
         operation=do_decaps,
@@ -127,77 +73,283 @@ def test_openssl_decaps(config: TimingConfig | None = None) -> TimingResult:
     )
 
 
+def test_openssl_mlkem768_decaps(config=None) -> TimingResult:
+    return _openssl_mlkem_decaps("ML-KEM-768", "MLKEM768PrivateKey", config)
+
+def test_openssl_mlkem1024_decaps(config=None) -> TimingResult:
+    return _openssl_mlkem_decaps("ML-KEM-1024", "MLKEM1024PrivateKey", config)
+
+
 # ---------------------------------------------------------------------------
-# Deliberately leaky target (calibration)
+# OpenSSL ML-DSA tests
 # ---------------------------------------------------------------------------
 
-def test_leaky_decaps(config: TimingConfig | None = None) -> TimingResult:
-    """A deliberately broken comparison that leaks through early exit.
+def _openssl_mldsa_sign(param_name: str, key_class_name: str,
+                         config: TimingConfig | None) -> TimingResult:
+    """Test ML-DSA Sign for message-dependent timing.
 
-    This is the calibration target.  It MUST fail.  If it doesn't, the
-    harness isn't sensitive enough at the configured sample count.
+    ML-DSA signing uses a rejection loop that runs a variable number of
+    iterations.  The total time varies (this is expected and public).
+    What matters is whether the time depends on the MESSAGE CONTENT.
+    If signing message A consistently takes longer than message B,
+    that's a leak.
 
-    The leak: compares two byte strings with early exit instead of
-    constant-time comparison.  A matching input takes longer because
-    every byte must be checked.  A differing input returns immediately.
+    Test design: class A signs a fixed message repeatedly, class B signs
+    fresh random messages.  If the implementation is safe, both classes
+    should have the same timing distribution.
+    """
+    import importlib
+    import os
+    mldsa = importlib.import_module("cryptography.hazmat.primitives.asymmetric.mldsa")
+    KeyClass = getattr(mldsa, key_class_name)
+
+    sk = KeyClass.generate()
+    fixed_msg = b"fixed message for timing test - class A"
+
+    def make_fixed():
+        return fixed_msg
+
+    def make_random():
+        return os.urandom(39)
+
+    def do_sign(msg):
+        return sk.sign(msg)
+
+    return run_timing_test(
+        target_name=f"OpenSSL {param_name}",
+        operation_name=f"{param_name} Sign",
+        class_a_name="Fixed message",
+        class_b_name="Random messages",
+        operation=do_sign,
+        make_class_a=make_fixed,
+        make_class_b=make_random,
+        config=config,
+    )
+
+
+def _openssl_mldsa_verify(param_name: str, key_class_name: str,
+                           config: TimingConfig | None) -> TimingResult:
+    """Test ML-DSA Verify for timing leaks.
+
+    Tests whether verifying a valid signature takes a different amount of
+    time than rejecting an invalid one.
+
+    Important context: for signature verification, the inputs (message and
+    signature) are PUBLIC.  An attacker already has them.  So a timing
+    difference in Verify does not leak any secrets.  OpenSSL is known to
+    reject malformed signatures early (before the expensive matrix math),
+    which is a performance optimization, not a vulnerability.
+
+    We include this test for completeness and to show what expected
+    timing variation looks like vs a real leak.
+    """
+    import importlib
+    import os
+    mldsa = importlib.import_module("cryptography.hazmat.primitives.asymmetric.mldsa")
+    KeyClass = getattr(mldsa, key_class_name)
+
+    sk = KeyClass.generate()
+    pk = sk.public_key()
+
+    def make_valid():
+        msg = os.urandom(32)
+        sig = sk.sign(msg)
+        return (msg, sig)
+
+    def make_invalid():
+        msg = os.urandom(32)
+        sig = sk.sign(msg)
+        bad_sig = bytearray(sig)
+        bad_sig[-1] ^= 0x01
+        return (msg, bytes(bad_sig))
+
+    def do_verify(pair):
+        msg, sig = pair
+        try:
+            pk.verify(sig, msg)
+            return True
+        except Exception:
+            return False
+
+    return run_timing_test(
+        target_name=f"OpenSSL {param_name}",
+        operation_name=f"{param_name} Verify",
+        class_a_name="Valid signatures",
+        class_b_name="Invalid signatures",
+        operation=do_verify,
+        make_class_a=make_valid,
+        make_class_b=make_invalid,
+        config=config,
+    )
+
+
+def test_openssl_mldsa44_sign(config=None) -> TimingResult:
+    return _openssl_mldsa_sign("ML-DSA-44", "MLDSA44PrivateKey", config)
+
+def test_openssl_mldsa65_sign(config=None) -> TimingResult:
+    return _openssl_mldsa_sign("ML-DSA-65", "MLDSA65PrivateKey", config)
+
+def test_openssl_mldsa87_sign(config=None) -> TimingResult:
+    return _openssl_mldsa_sign("ML-DSA-87", "MLDSA87PrivateKey", config)
+
+def test_openssl_mldsa44_verify(config=None) -> TimingResult:
+    return _openssl_mldsa_verify("ML-DSA-44", "MLDSA44PrivateKey", config)
+
+def test_openssl_mldsa65_verify(config=None) -> TimingResult:
+    return _openssl_mldsa_verify("ML-DSA-65", "MLDSA65PrivateKey", config)
+
+def test_openssl_mldsa87_verify(config=None) -> TimingResult:
+    return _openssl_mldsa_verify("ML-DSA-87", "MLDSA87PrivateKey", config)
+
+
+# ---------------------------------------------------------------------------
+# Calibration tests
+# ---------------------------------------------------------------------------
+
+def test_leaky_compare(config: TimingConfig | None = None) -> TimingResult:
+    """Deliberately broken: byte-by-byte comparison with early exit.
+
+    MUST FAIL.  If this passes, the sample count is too low.
 
     This is the exact vulnerability that enables the Guo-Johansson-Nilsson
-    key-recovery attack (CRYPTO 2020): by measuring how long Decaps takes,
-    the attacker learns how many bytes matched, which reveals the secret.
-
-    We test the comparison in isolation so the signal isn't buried in the
-    noise of the full encryption/decryption.
+    key-recovery attack on ML-KEM: by measuring how long decapsulation takes,
+    an attacker learns how many ciphertext bytes matched, and from that
+    reconstructs the private key.
     """
     import os
+    reference = os.urandom(1088)
 
-    reference = os.urandom(1088)  # simulates a ciphertext
-
-    def _leaky_compare(ct: bytes) -> bool:
-        """Early-exit comparison: THE LEAK."""
-        for i in range(len(ct)):
-            if ct[i] != reference[i]:
-                return False  # <-- stops here: fast for different inputs
-        return True  # <-- reaches here only if all bytes match: slow
+    def _leaky_compare(data: bytes) -> bool:
+        for i in range(len(data)):
+            if data[i] != reference[i]:
+                return False
+        return True
 
     def make_matching():
-        return bytes(reference)  # all 1088 bytes must be compared
+        return bytes(reference)
 
-    def make_different_at_start():
+    def make_different():
         bad = bytearray(reference)
-        bad[0] ^= 0xFF  # differs at byte 0: comparison exits immediately
+        bad[0] ^= 0xFF
         return bytes(bad)
 
     return run_timing_test(
-        target_name="Deliberately leaky (calibration)",
-        operation_name="Byte-by-byte comparison (1088 bytes)",
-        class_a_name="Matching (checks all bytes)",
-        class_b_name="Differs at byte 0 (immediate exit)",
+        target_name="Calibration (leaky)",
+        operation_name="Early-exit byte comparison (1088 bytes)",
+        class_a_name="Matching input (checks all bytes)",
+        class_b_name="Different at byte 0 (exits immediately)",
         operation=_leaky_compare,
         make_class_a=make_matching,
-        make_class_b=make_different_at_start,
+        make_class_b=make_different,
+        config=config,
+    )
+
+
+def test_safe_compare(config: TimingConfig | None = None) -> TimingResult:
+    """Calibration: constant-time comparison via hmac.compare_digest.
+
+    MUST PASS.  Proves the harness doesn't produce false positives.
+    """
+    import hmac
+    import os
+    reference = os.urandom(1088)
+
+    def _safe_compare(data: bytes) -> bool:
+        return hmac.compare_digest(data, reference)
+
+    def make_matching():
+        return bytes(reference)
+
+    def make_different():
+        bad = bytearray(reference)
+        bad[0] ^= 0xFF
+        return bytes(bad)
+
+    return run_timing_test(
+        target_name="Calibration (safe)",
+        operation_name="hmac.compare_digest (1088 bytes)",
+        class_a_name="Matching input",
+        class_b_name="Different input",
+        operation=_safe_compare,
+        make_class_a=make_matching,
+        make_class_b=make_different,
         config=config,
     )
 
 
 # ---------------------------------------------------------------------------
-# Target registry
+# Availability checks
 # ---------------------------------------------------------------------------
 
-TARGETS = {
-    "pqcbench": {
-        "name": "pqc-bench (pure Python)",
-        "description": "Our ML-KEM-768 implementation. Expected to leak (not constant-time).",
-        "run": test_pqcbench_decaps,
+def _check_openssl():
+    try:
+        from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
+        MLKEM768PrivateKey.generate()
+    except ImportError:
+        return "pyca/cryptography is not installed. Install with: uv pip install cryptography"
+    except Exception as e:
+        return f"ML-KEM not available: {e}"
+    return None
+
+
+def _check_openssl_mldsa():
+    try:
+        from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+        sk = MLDSA65PrivateKey.generate()
+        sk.sign(b"test")
+    except ImportError:
+        return "pyca/cryptography ML-DSA not available"
+    except Exception as e:
+        return f"ML-DSA not available: {e}"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Test registry
+# ---------------------------------------------------------------------------
+
+SUITES = {
+    "openssl-mlkem": {
+        "name": "OpenSSL ML-KEM",
+        "description": "Tests ML-KEM decapsulation in OpenSSL for timing leaks. "
+                       "A leak here means an attacker who can measure response "
+                       "times could recover the private key.",
+        "check": _check_openssl,
+        "tests": [
+            test_openssl_mlkem768_decaps,
+            test_openssl_mlkem1024_decaps,
+        ],
     },
-    "openssl": {
-        "name": "OpenSSL (via pyca/cryptography)",
-        "description": "OpenSSL's ML-KEM-768 via pyca/cryptography. Should be constant-time.",
-        "run": test_openssl_decaps,
-        "check": _check_openssl_available,
+    "openssl-mldsa": {
+        "name": "OpenSSL ML-DSA",
+        "description": "Tests ML-DSA signing and verification in OpenSSL. "
+                       "Checks whether timing depends on the message content "
+                       "or on whether a signature is valid.",
+        "check": _check_openssl_mldsa,
+        "tests": [
+            test_openssl_mldsa44_sign,
+            test_openssl_mldsa65_sign,
+            test_openssl_mldsa87_sign,
+            test_openssl_mldsa44_verify,
+            test_openssl_mldsa65_verify,
+            test_openssl_mldsa87_verify,
+        ],
     },
-    "leaky": {
-        "name": "Deliberately leaky (calibration)",
-        "description": "A broken implementation that compares ciphertexts with early exit. Must fail.",
-        "run": test_leaky_decaps,
+    "calibration": {
+        "name": "Calibration",
+        "description": "A deliberately broken implementation (must fail) and "
+                       "a constant-time implementation (must pass). Proves the "
+                       "harness is working correctly.",
+        "tests": [
+            test_leaky_compare,
+            test_safe_compare,
+        ],
     },
 }
+
+# Flat lookup for --target by short name
+ALL_TESTS = {}
+for suite_key, suite in SUITES.items():
+    for fn in suite["tests"]:
+        short = fn.__name__.replace("test_", "")
+        ALL_TESTS[short] = {"fn": fn, "suite": suite_key, "check": suite.get("check")}

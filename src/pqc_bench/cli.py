@@ -99,10 +99,11 @@ def kat() -> None:
 
 @main.command()
 @click.option(
-    "--target", "-t",
-    type=click.Choice(["pqcbench", "openssl", "leaky", "all"], case_sensitive=False),
+    "--suite", "-s",
+    type=click.Choice(["openssl", "openssl-mlkem", "openssl-mldsa", "calibration", "all"],
+                       case_sensitive=False),
     default="openssl",
-    help="Which PQC library to test.  Default: openssl.",
+    help="Which test suite to run.  'openssl' runs both ML-KEM and ML-DSA.",
 )
 @click.option(
     "--samples", "-n",
@@ -123,53 +124,109 @@ def kat() -> None:
     default=None,
     help="Write a JSON report to this file.",
 )
-def timing(target: str, samples: int, html_path: str | None, json_path: str | None) -> None:
-    """Test a PQC library for timing side-channel leaks.
+@click.option(
+    "--list-tests", is_flag=True, default=False,
+    help="List all available tests and exit.",
+)
+def timing(suite: str, samples: int, html_path: str | None,
+           json_path: str | None, list_tests: bool) -> None:
+    """Test PQC libraries for timing side-channel leaks.
 
-    Runs ML-KEM-768 Decaps thousands of times with two types of input
-    (valid and tampered ciphertexts) and checks whether the timing differs.
-    If it does, the library leaks secret information through timing.
+    Runs cryptographic operations thousands of times with two types of input
+    and checks whether the timing differs.  If it does, the library leaks
+    secret information through how long it takes.
 
     \b
     Examples:
       pqc-bench timing                           # test OpenSSL (default)
-      pqc-bench timing --target all              # test everything
-      pqc-bench timing --html report.html        # generate a shareable report
+      pqc-bench timing --suite calibration       # run calibration checks
+      pqc-bench timing --suite all --html r.html # test everything, HTML report
       pqc-bench timing -n 50000 --json data.json # more samples, JSON output
+      pqc-bench timing --list-tests              # show available tests
     """
     from pqc_bench.timing.measure import TimingConfig
-    from pqc_bench.timing.targets import TARGETS
+    from pqc_bench.timing.targets import SUITES
     from pqc_bench.timing.environment import capture as capture_env
     from pqc_bench.timing.report import to_html, to_json
+
+    if list_tests:
+        for key, s in SUITES.items():
+            click.echo(f"\n  {key}: {s['name']}")
+            click.echo(f"    {s['description']}")
+            for fn in s["tests"]:
+                click.echo(f"      - {fn.__name__.replace('test_', '')}")
+        click.echo()
+        return
 
     config = TimingConfig(samples_per_class=samples)
     env = capture_env()
 
-    targets_to_run = list(TARGETS.keys()) if target == "all" else [target]
+    # Resolve which suites to run
+    if suite == "all":
+        suite_keys = list(SUITES.keys())
+    elif suite == "openssl":
+        suite_keys = ["openssl-mlkem", "openssl-mldsa"]
+    else:
+        suite_keys = [suite]
 
     results = []
-    for tgt in targets_to_run:
-        entry = TARGETS[tgt]
+    for suite_key in suite_keys:
+        s = SUITES[suite_key]
 
-        check = entry.get("check")
+        check = s.get("check")
         if check:
             err = check()
             if err:
-                click.echo(f"\nSkipping {entry['name']}:\n  {err}\n")
+                click.echo(f"\nSkipping {s['name']}:\n  {err}\n")
                 continue
 
-        click.echo(f"\nTesting {entry['name']}...")
-        click.echo(f"Running {samples:,} measurements per class. This may take a moment.\n")
+        click.echo(f"\n{'='*60}")
+        click.echo(f"  {s['name']}")
+        click.echo(f"  {s['description']}")
+        click.echo(f"{'='*60}")
 
-        result = entry["run"](config)
-        results.append(result)
+        for test_fn in s["tests"]:
+            name = test_fn.__name__.replace("test_", "").replace("_", " ")
+            click.echo(f"\n  Running: {name} ({samples:,} samples)...")
 
-        click.echo(result.summary())
-        click.echo(f"\n  Completed in {result.elapsed_seconds:.1f}s\n")
+            result = test_fn(config)
+            results.append(result)
+
+            # One-line result
+            v = result.verdict
+            t = result.test
+            if v == "PASS":
+                icon = "\u2705"
+            elif v == "WARN":
+                icon = "\u26a0\ufe0f"
+            else:
+                icon = "\u274c"
+
+            def fmt(ns):
+                if abs(ns) >= 1_000_000:
+                    return f"{ns/1e6:.1f}ms"
+                elif abs(ns) >= 1_000:
+                    return f"{ns/1e3:.1f}\u00b5s"
+                return f"{ns:.0f}ns"
+
+            click.echo(
+                f"  {icon} {v:4s}  |t|={t.abs_t:6.1f}  "
+                f"diff={fmt(t.mean_diff_ns):>10s}  "
+                f"({fmt(t.mean_a)} vs {fmt(t.mean_b)})  "
+                f"[{result.elapsed_seconds:.1f}s]"
+            )
 
     if not results:
-        click.echo("No targets could be tested.")
+        click.echo("No tests could be run.")
         raise SystemExit(1)
+
+    # Summary
+    n_pass = sum(1 for r in results if r.verdict == "PASS")
+    n_warn = sum(1 for r in results if r.verdict == "WARN")
+    n_fail = sum(1 for r in results if r.verdict == "FAIL")
+    click.echo(f"\n{'='*60}")
+    click.echo(f"  {len(results)} tests: {n_pass} passed, {n_warn} warnings, {n_fail} failed")
+    click.echo(f"{'='*60}\n")
 
     # Reports
     if html_path:

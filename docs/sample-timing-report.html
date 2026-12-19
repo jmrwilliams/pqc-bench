@@ -35,7 +35,7 @@ summary { cursor: pointer; color: #666; font-size: 0.9rem; }
 </head>
 <body>
   <h1>pqc-bench Timing Report</h1>
-  <div class="subtitle">2026-12-19 21:02 UTC &mdash; 2 passed, 1 leaks detected</div>
+  <div class="subtitle">2026-12-19 21:16 UTC &mdash; 6 passed, 4 leaks detected</div>
 
   <h2>What is this?</h2>
   <p>This report tests whether a PQC (post-quantum cryptography) library leaks
@@ -50,51 +50,163 @@ summary { cursor: pointer; color: #666; font-size: 0.9rem; }
   <h2>Results</h2>
   
     <div class="result-card pass">
-      <div class="verdict pass">✅ pqc-bench (pure Python): PASS</div>
-      <div class="explanation">No timing leak was detected. The two input classes (Valid ciphertexts and Tampered ciphertexts) took statistically the same time, with an average difference of -396 ns. This does not prove the code is constant-time — it means this test, at 5,000 samples on this machine, didn't find a difference.</div>
+      <div class="verdict pass">✅ OpenSSL ML-KEM-768: PASS</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Valid ciphertexts and Tampered ciphertexts) took statistically the same time, with an average difference of -131 ns. This does not prove the code is constant-time — it means this test, at 5,000 samples on this machine, didn't find a difference.</div>
       <table>
         <tr><th>Metric</th><th>Value</th></tr>
         <tr><td>Operation</td><td>ML-KEM-768 Decaps</td></tr>
         <tr><td>Samples per class</td><td class="num">5,000</td></tr>
-        <tr><td>Valid ciphertexts</td><td class="num">6.6 ms</td></tr>
-        <tr><td>Tampered ciphertexts</td><td class="num">6.6 ms</td></tr>
-        <tr><td>Mean difference</td><td class="num">-396 ns</td></tr>
-        <tr><td>|t| statistic</td><td class="num">0.0</td></tr>
-        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
-        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
-        <tr><td>Measurement time</td><td class="num">123.4s</td></tr>
-      </table>
-    </div>
-    <div class="result-card pass">
-      <div class="verdict pass">✅ OpenSSL (via pyca/cryptography): PASS</div>
-      <div class="explanation">No timing leak was detected. The two input classes (Valid ciphertexts and Tampered ciphertexts) took statistically the same time, with an average difference of -382 ns. This does not prove the code is constant-time — it means this test, at 5,000 samples on this machine, didn't find a difference.</div>
-      <table>
-        <tr><th>Metric</th><th>Value</th></tr>
-        <tr><td>Operation</td><td>ML-KEM-768 Decaps</td></tr>
-        <tr><td>Samples per class</td><td class="num">5,000</td></tr>
-        <tr><td>Valid ciphertexts</td><td class="num">40.5 µs</td></tr>
-        <tr><td>Tampered ciphertexts</td><td class="num">40.9 µs</td></tr>
-        <tr><td>Mean difference</td><td class="num">-382 ns</td></tr>
-        <tr><td>|t| statistic</td><td class="num">1.6</td></tr>
+        <tr><td>Valid ciphertexts</td><td class="num">40.4 µs</td></tr>
+        <tr><td>Tampered ciphertexts</td><td class="num">40.5 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">-131 ns</td></tr>
+        <tr><td>|t| statistic</td><td class="num">0.3</td></tr>
         <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
         <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
         <tr><td>Measurement time</td><td class="num">0.7s</td></tr>
       </table>
     </div>
-    <div class="result-card fail">
-      <div class="verdict fail">❌ Deliberately leaky (calibration): FAIL</div>
-      <div class="explanation">A timing leak was detected. Matching (checks all bytes) took 18.9 µs on average, while Differs at byte 0 (immediate exit) took 132 ns — a difference of 18.8 µs (99.3%). The statistical confidence is |t| = 23.0, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.</div>
+    <div class="result-card pass">
+      <div class="verdict pass">✅ OpenSSL ML-KEM-1024: PASS</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Valid ciphertexts and Tampered ciphertexts) took statistically the same time, with an average difference of -281 ns. This does not prove the code is constant-time — it means this test, at 5,000 samples on this machine, didn't find a difference.</div>
       <table>
         <tr><th>Metric</th><th>Value</th></tr>
-        <tr><td>Operation</td><td>Byte-by-byte comparison (1088 bytes)</td></tr>
+        <tr><td>Operation</td><td>ML-KEM-1024 Decaps</td></tr>
         <tr><td>Samples per class</td><td class="num">5,000</td></tr>
-        <tr><td>Matching (checks all bytes)</td><td class="num">18.9 µs</td></tr>
-        <tr><td>Differs at byte 0 (immediate exit)</td><td class="num">132 ns</td></tr>
-        <tr><td>Mean difference</td><td class="num">18.8 µs</td></tr>
-        <tr><td>|t| statistic</td><td class="num">23.0</td></tr>
+        <tr><td>Valid ciphertexts</td><td class="num">56.1 µs</td></tr>
+        <tr><td>Tampered ciphertexts</td><td class="num">56.4 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">-281 ns</td></tr>
+        <tr><td>|t| statistic</td><td class="num">0.6</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">1.0s</td></tr>
+      </table>
+    </div>
+    <div class="result-card pass">
+      <div class="verdict pass">✅ OpenSSL ML-DSA-44: PASS</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Fixed message and Random messages) took statistically the same time, with an average difference of -649 ns. This does not prove the code is constant-time — it means this test, at 5,000 samples on this machine, didn't find a difference.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>ML-DSA-44 Sign</td></tr>
+        <tr><td>Samples per class</td><td class="num">5,000</td></tr>
+        <tr><td>Fixed message</td><td class="num">121.8 µs</td></tr>
+        <tr><td>Random messages</td><td class="num">122.4 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">-649 ns</td></tr>
+        <tr><td>|t| statistic</td><td class="num">0.3</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">1.2s</td></tr>
+      </table>
+    </div>
+    <div class="result-card pass">
+      <div class="verdict pass">✅ OpenSSL ML-DSA-65: PASS</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Fixed message and Random messages) took statistically the same time, with an average difference of -785 ns. This does not prove the code is constant-time — it means this test, at 5,000 samples on this machine, didn't find a difference.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>ML-DSA-65 Sign</td></tr>
+        <tr><td>Samples per class</td><td class="num">5,000</td></tr>
+        <tr><td>Fixed message</td><td class="num">195.4 µs</td></tr>
+        <tr><td>Random messages</td><td class="num">196.2 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">-785 ns</td></tr>
+        <tr><td>|t| statistic</td><td class="num">0.3</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">2.0s</td></tr>
+      </table>
+    </div>
+    <div class="result-card pass">
+      <div class="verdict pass">✅ OpenSSL ML-DSA-87: PASS</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Fixed message and Random messages) took statistically the same time, with an average difference of -183 ns. This does not prove the code is constant-time — it means this test, at 5,000 samples on this machine, didn't find a difference.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>ML-DSA-87 Sign</td></tr>
+        <tr><td>Samples per class</td><td class="num">5,000</td></tr>
+        <tr><td>Fixed message</td><td class="num">249.3 µs</td></tr>
+        <tr><td>Random messages</td><td class="num">249.5 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">-183 ns</td></tr>
+        <tr><td>|t| statistic</td><td class="num">0.1</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">2.5s</td></tr>
+      </table>
+    </div>
+    <div class="result-card fail">
+      <div class="verdict fail">❌ OpenSSL ML-DSA-44: FAIL</div>
+      <div class="explanation">A timing leak was detected. Valid signatures took 33.6 µs on average, while Invalid signatures took 3.3 µs — a difference of 30.4 µs (90.3%). The statistical confidence is |t| = 106.9, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>ML-DSA-44 Verify</td></tr>
+        <tr><td>Samples per class</td><td class="num">5,000</td></tr>
+        <tr><td>Valid signatures</td><td class="num">33.6 µs</td></tr>
+        <tr><td>Invalid signatures</td><td class="num">3.3 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">30.4 µs</td></tr>
+        <tr><td>|t| statistic</td><td class="num">106.9</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">1.5s</td></tr>
+      </table>
+    </div>
+    <div class="result-card fail">
+      <div class="verdict fail">❌ OpenSSL ML-DSA-65: FAIL</div>
+      <div class="explanation">A timing leak was detected. Valid signatures took 52.0 µs on average, while Invalid signatures took 3.7 µs — a difference of 48.3 µs (92.9%). The statistical confidence is |t| = 178.6, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>ML-DSA-65 Verify</td></tr>
+        <tr><td>Samples per class</td><td class="num">5,000</td></tr>
+        <tr><td>Valid signatures</td><td class="num">52.0 µs</td></tr>
+        <tr><td>Invalid signatures</td><td class="num">3.7 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">48.3 µs</td></tr>
+        <tr><td>|t| statistic</td><td class="num">178.6</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">2.2s</td></tr>
+      </table>
+    </div>
+    <div class="result-card fail">
+      <div class="verdict fail">❌ OpenSSL ML-DSA-87: FAIL</div>
+      <div class="explanation">A timing leak was detected. Valid signatures took 90.3 µs on average, while Invalid signatures took 4.2 µs — a difference of 86.1 µs (95.3%). The statistical confidence is |t| = 172.7, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>ML-DSA-87 Verify</td></tr>
+        <tr><td>Samples per class</td><td class="num">5,000</td></tr>
+        <tr><td>Valid signatures</td><td class="num">90.3 µs</td></tr>
+        <tr><td>Invalid signatures</td><td class="num">4.2 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">86.1 µs</td></tr>
+        <tr><td>|t| statistic</td><td class="num">172.7</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">3.1s</td></tr>
+      </table>
+    </div>
+    <div class="result-card fail">
+      <div class="verdict fail">❌ Calibration (leaky): FAIL</div>
+      <div class="explanation">A timing leak was detected. Matching input (checks all bytes) took 17.9 µs on average, while Different at byte 0 (exits immediately) took 122 ns — a difference of 17.8 µs (99.3%). The statistical confidence is |t| = 150.8, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>Early-exit byte comparison (1088 bytes)</td></tr>
+        <tr><td>Samples per class</td><td class="num">5,000</td></tr>
+        <tr><td>Matching input (checks all bytes)</td><td class="num">17.9 µs</td></tr>
+        <tr><td>Different at byte 0 (exits immediately)</td><td class="num">122 ns</td></tr>
+        <tr><td>Mean difference</td><td class="num">17.8 µs</td></tr>
+        <tr><td>|t| statistic</td><td class="num">150.8</td></tr>
         <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
         <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
         <tr><td>Measurement time</td><td class="num">0.1s</td></tr>
+      </table>
+    </div>
+    <div class="result-card pass">
+      <div class="verdict pass">✅ Calibration (safe): PASS</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Matching input and Different input) took statistically the same time, with an average difference of -41 ns. This does not prove the code is constant-time — it means this test, at 5,000 samples on this machine, didn't find a difference.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>hmac.compare_digest (1088 bytes)</td></tr>
+        <tr><td>Samples per class</td><td class="num">5,000</td></tr>
+        <tr><td>Matching input</td><td class="num">524 ns</td></tr>
+        <tr><td>Different input</td><td class="num">565 ns</td></tr>
+        <tr><td>Mean difference</td><td class="num">-41 ns</td></tr>
+        <tr><td>|t| statistic</td><td class="num">2.5</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">0.0s</td></tr>
       </table>
     </div>
 
