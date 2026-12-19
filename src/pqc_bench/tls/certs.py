@@ -44,18 +44,19 @@ def _validity() -> tuple[datetime.datetime, datetime.datetime]:
     return now, now + datetime.timedelta(days=365)
 
 
-@lru_cache(maxsize=4)
-def rsa2048_chain() -> CertChain:
-    """Generate an RSA-2048 CA + leaf chain."""
+@lru_cache(maxsize=8)
+def rsa_chain(key_size: int = 2048) -> CertChain:
+    """Generate an RSA CA + leaf chain at the given key size."""
     from cryptography.hazmat.primitives.asymmetric import rsa
 
     not_before, not_after = _validity()
+    name = f"RSA-{key_size}"
 
-    ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    ca_key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
     ca_cert = (
         x509.CertificateBuilder()
-        .subject_name(_make_name("pqc-bench RSA-2048 CA"))
-        .issuer_name(_make_name("pqc-bench RSA-2048 CA"))
+        .subject_name(_make_name(f"pqc-bench {name} CA"))
+        .issuer_name(_make_name(f"pqc-bench {name} CA"))
         .public_key(ca_key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(not_before)
@@ -64,10 +65,10 @@ def rsa2048_chain() -> CertChain:
         .sign(ca_key, hashes.SHA256())
     )
 
-    leaf_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    leaf_key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
     leaf_cert = (
         x509.CertificateBuilder()
-        .subject_name(_make_name("pqc-bench RSA-2048 leaf"))
+        .subject_name(_make_name(f"pqc-bench {name} leaf"))
         .issuer_name(ca_cert.subject)
         .public_key(leaf_key.public_key())
         .serial_number(x509.random_serial_number())
@@ -93,8 +94,18 @@ def rsa2048_chain() -> CertChain:
             serialization.PrivateFormat.TraditionalOpenSSL,
             serialization.NoEncryption(),
         ),
-        sig_algorithm="RSA-2048",
+        sig_algorithm=name,
     )
+
+
+def rsa2048_chain() -> CertChain:
+    return rsa_chain(2048)
+
+def rsa3072_chain() -> CertChain:
+    return rsa_chain(3072)
+
+def rsa4096_chain() -> CertChain:
+    return rsa_chain(4096)
 
 
 @lru_cache(maxsize=4)

@@ -29,10 +29,10 @@ summary { cursor: pointer; color: #666; font-size: 0.9rem; }
 </head>
 <body>
   <h1>pqc-bench TLS Benchmark</h1>
-  <div class="subtitle">2026-12-19 22:42 UTC &mdash; 7 configurations, 500 handshakes each</div>
+  <div class="subtitle">2026-12-19 22:44 UTC &mdash; 9 configurations, 500 handshakes each</div>
 
   <h2>Summary</h2>
-  <div class="summary"><p>Hybrid key exchange (X25519MLKEM768) adds 2,264 bytes to the handshake and takes 38% longer than classical. Dropping the classical X25519 from the key exchange (PQ-only MLKEM768) saves almost nothing (-64 bytes). Full post-quantum (hybrid key exchange + ML-DSA-65 certificates) adds 15,770 bytes and 3.0ms. The server's response (15,656 bytes) exceeds the TCP initial congestion window (14,480 bytes), which means it won't fit in a single network burst. On a real network with latency, this adds an extra round trip to every new connection.</p></div>
+  <div class="summary"><p>Hybrid key exchange (X25519MLKEM768) adds 2,264 bytes to the handshake and takes 38% longer than classical. Dropping the classical X25519 from the key exchange (PQ-only MLKEM768) saves almost nothing (-64 bytes). Full post-quantum (hybrid key exchange + ML-DSA-65 certificates) adds 15,769 bytes and 3.0ms. The server's response (15,656 bytes) exceeds the TCP initial congestion window (14,480 bytes), which means it won't fit in a single network burst. On a real network with latency, this adds an extra round trip to every new connection.</p></div>
 
   <h2>What is this?</h2>
   <p>This report measures the cost of post-quantum cryptography in TLS 1.3 handshakes.
@@ -52,55 +52,71 @@ summary { cursor: pointer; color: #666; font-size: 0.9rem; }
     <tr>
           <td>X25519 + ECDSA</td>
           <td class="num">0.7</td>
-          <td class="num">1.5</td>
+          <td class="num">1.6</td>
           <td class="num">315</td>
-          <td class="num">1,062</td>
-          <td class="num">1,377</td>
+          <td class="num">1,063</td>
+          <td class="num">1,378</td>
         </tr>
 <tr>
-          <td>X25519 + RSA-2048<br><small>+0.4ms / +991B</small></td>
+          <td>X25519 + RSA-2048<br><small>+0.4ms / +990B</small></td>
           <td class="num">1.1</td>
-          <td class="num">2.3</td>
+          <td class="num">1.9</td>
           <td class="num">315</td>
           <td class="num">2,053</td>
           <td class="num">2,368</td>
         </tr>
 <tr>
+          <td>X25519 + RSA-3072<br><small>+1.4ms / +1,630B</small></td>
+          <td class="num">2.1</td>
+          <td class="num">4.3</td>
+          <td class="num">315</td>
+          <td class="num">2,693</td>
+          <td class="num">3,008</td>
+        </tr>
+<tr>
+          <td>X25519 + RSA-4096<br><small>+2.4ms / +2,270B</small></td>
+          <td class="num">3.1</td>
+          <td class="num">5.5</td>
+          <td class="num">315</td>
+          <td class="num">3,333</td>
+          <td class="num">3,648</td>
+        </tr>
+<tr>
           <td>X25519MLKEM768 + ECDSA<br><small>+0.3ms / +2,264B</small></td>
           <td class="num">1.0</td>
-          <td class="num">1.8</td>
+          <td class="num">1.6</td>
           <td class="num">1,491</td>
-          <td class="num">2,150</td>
-          <td class="num">3,641</td>
+          <td class="num">2,151</td>
+          <td class="num">3,642</td>
         </tr>
 <tr>
           <td>MLKEM768 + ECDSA<br><small>+0.1ms / +2,200B</small></td>
           <td class="num">0.8</td>
           <td class="num">1.4</td>
           <td class="num">1,459</td>
-          <td class="num">2,118</td>
-          <td class="num">3,577</td>
+          <td class="num">2,119</td>
+          <td class="num">3,578</td>
         </tr>
 <tr class="warn">
-          <td>X25519 + ML-DSA-65<br><small>+2.5ms / +13,506B</small></td>
-          <td class="num">3.2</td>
-          <td class="num">8.3</td>
+          <td>X25519 + ML-DSA-65<br><small>+2.7ms / +13,505B</small></td>
+          <td class="num">3.5</td>
+          <td class="num">8.2</td>
           <td class="num">315</td>
           <td class="num">14,568</td>
           <td class="num">14,883</td>
         </tr>
 <tr class="warn">
-          <td>X25519MLKEM768 + ML-DSA-65<br><small>+3.0ms / +15,770B</small></td>
+          <td>X25519MLKEM768 + ML-DSA-65<br><small>+3.0ms / +15,769B</small></td>
           <td class="num">3.7</td>
-          <td class="num">9.0</td>
+          <td class="num">8.2</td>
           <td class="num">1,491</td>
           <td class="num">15,656</td>
           <td class="num">17,147</td>
         </tr>
 <tr class="warn">
-          <td>MLKEM768 + ML-DSA-65<br><small>+2.8ms / +15,706B</small></td>
-          <td class="num">3.5</td>
-          <td class="num">8.6</td>
+          <td>MLKEM768 + ML-DSA-65<br><small>+2.9ms / +15,705B</small></td>
+          <td class="num">3.6</td>
+          <td class="num">7.9</td>
           <td class="num">1,459</td>
           <td class="num">15,624</td>
           <td class="num">17,083</td>

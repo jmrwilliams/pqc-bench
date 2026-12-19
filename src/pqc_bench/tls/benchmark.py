@@ -20,7 +20,10 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from pqc_bench.tls.certs import CertChain, ecdsa_chain, mldsa65_chain, rsa2048_chain
+from pqc_bench.tls.certs import (
+    CertChain, ecdsa_chain, mldsa65_chain,
+    rsa2048_chain, rsa3072_chain, rsa4096_chain,
+)
 from pqc_bench.tls.handshake import HandshakeResult, do_handshake, _make_contexts
 
 
@@ -43,7 +46,13 @@ CONFIGS = [
            "Classical with ECDSA. What most public websites use today."),
     Config("X25519 + RSA-2048",
            "X25519", rsa2048_chain,
-           "Classical with RSA certificates. Still common in enterprise."),
+           "Classical with RSA-2048. Common minimum for enterprise."),
+    Config("X25519 + RSA-3072",
+           "X25519", rsa3072_chain,
+           "Classical with RSA-3072. NIST 112-bit security equivalent."),
+    Config("X25519 + RSA-4096",
+           "X25519", rsa4096_chain,
+           "Classical with RSA-4096. Used in high-security environments."),
     Config("X25519MLKEM768 + ECDSA",
            "X25519MLKEM768", ecdsa_chain,
            "Hybrid key exchange with classical certificates. "
