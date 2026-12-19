@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.egg
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+
+# uv
+# uv.lock is committed for reproducible CI builds
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Test vector cache (downloaded on demand, verified by SHA-256)
+.vectors_cache/
+
+# Timing and TLS reports
+reports/
+
+# Prompt backup
+PROMPT.md.bak
