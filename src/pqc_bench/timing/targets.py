@@ -80,6 +80,48 @@ def test_openssl_mlkem1024_decaps(config=None) -> TimingResult:
     return _openssl_mlkem_decaps("ML-KEM-1024", "MLKEM1024PrivateKey", config)
 
 
+def _openssl_mlkem_encaps(param_name: str, key_class_name: str,
+                           config: TimingConfig | None) -> TimingResult:
+    """Test ML-KEM Encaps for timing that depends on the public key.
+
+    Encaps uses only the public key and fresh randomness, so it shouldn't
+    have secret-dependent timing.  We test with two different public keys
+    to check that the choice of key doesn't affect timing.
+    """
+    import importlib
+    mlkem = importlib.import_module("cryptography.hazmat.primitives.asymmetric.mlkem")
+    KeyClass = getattr(mlkem, key_class_name)
+
+    pk_a = KeyClass.generate().public_key()
+    pk_b = KeyClass.generate().public_key()
+
+    def make_key_a():
+        return pk_a
+
+    def make_key_b():
+        return pk_b
+
+    def do_encaps(pk):
+        return pk.encapsulate()
+
+    return run_timing_test(
+        target_name=f"OpenSSL {param_name}",
+        operation_name=f"{param_name} Encaps",
+        class_a_name="Public key A",
+        class_b_name="Public key B",
+        operation=do_encaps,
+        make_class_a=make_key_a,
+        make_class_b=make_key_b,
+        config=config,
+    )
+
+
+def test_openssl_mlkem768_encaps(config=None) -> TimingResult:
+    return _openssl_mlkem_encaps("ML-KEM-768", "MLKEM768PrivateKey", config)
+
+def test_openssl_mlkem1024_encaps(config=None) -> TimingResult:
+    return _openssl_mlkem_encaps("ML-KEM-1024", "MLKEM1024PrivateKey", config)
+
 # ---------------------------------------------------------------------------
 # OpenSSL ML-DSA tests
 # ---------------------------------------------------------------------------
@@ -311,12 +353,15 @@ def _check_openssl_mldsa():
 SUITES = {
     "openssl-mlkem": {
         "name": "OpenSSL ML-KEM",
-        "description": "Tests ML-KEM decapsulation in OpenSSL for timing leaks. "
-                       "A leak here means an attacker who can measure response "
-                       "times could recover the private key.",
+        "description": "Tests ML-KEM key exchange in OpenSSL for timing leaks. "
+                       "Covers encapsulation and decapsulation at both available "
+                       "security levels (768 and 1024). ML-KEM-512 is not available "
+                       "in pyca/cryptography.",
         "check": _check_openssl,
         "tests": [
+            test_openssl_mlkem768_encaps,
             test_openssl_mlkem768_decaps,
+            test_openssl_mlkem1024_encaps,
             test_openssl_mlkem1024_decaps,
         ],
     },

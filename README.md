@@ -2,131 +2,145 @@
 
 A toolkit for testing and benchmarking post-quantum cryptography.
 
-## What can I do with this right now?
+## Install and run in 60 seconds
 
-### Check if your PQC library leaks secrets through timing
+You need Python 3.15 and [uv](https://docs.astral.sh/uv/getting-started/installation/). That's it.
 
-```
-pip install pqc-bench   # or: uv sync
-pqc-bench timing
-```
+**Step 1: Install uv** (if you don't have it)
+```bash
+# Windows (PowerShell)
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 
-That runs 10 tests across ML-KEM and ML-DSA against your installed OpenSSL:
-
-```
-============================================================
-  OpenSSL ML-KEM
-============================================================
-  ✅ PASS  |t|=   0.3  ML-KEM-768 Decaps   (40µs vs 40µs)
-  ✅ PASS  |t|=   0.6  ML-KEM-1024 Decaps  (56µs vs 56µs)
-
-============================================================
-  OpenSSL ML-DSA
-============================================================
-  ✅ PASS  |t|=   0.3  ML-DSA-44 Sign    (122µs vs 122µs)
-  ✅ PASS  |t|=   0.3  ML-DSA-65 Sign    (195µs vs 196µs)
-  ✅ PASS  |t|=   0.1  ML-DSA-87 Sign    (249µs vs 249µs)
-  ❌ FAIL  |t|= 106.9  ML-DSA-44 Verify  (34µs vs 3µs)  *
-  ❌ FAIL  |t|= 178.6  ML-DSA-65 Verify  (52µs vs 4µs)  *
-  ❌ FAIL  |t|= 172.7  ML-DSA-87 Verify  (90µs vs 4µs)  *
-
-============================================================
-  Calibration
-============================================================
-  ❌ FAIL  |t|= 150.8  Leaky comparison (expected)
-  ✅ PASS  |t|=   2.5  Safe comparison  (expected)
-
-  10 tests: 6 passed, 0 warnings, 4 failed
+# macOS / Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-\* ML-DSA Verify FAILs are expected: OpenSSL rejects malformed signatures early (before the expensive math). This is a performance optimization, not a security issue, because the inputs to Verify are public. See the [timing guide](docs/timing-guide.md) for details.
-
-Generate an HTML report you can share with your team:
-
-```
-pqc-bench timing --suite all --html report.html
-```
-
-The report includes:
-- **10 tests** across ML-KEM decapsulation, ML-DSA signing, ML-DSA verification, and calibration
-- **Plain-language explanations** of what each test means and whether a failure matters
-- **Pass/warn/fail verdicts** with statistical confidence levels
-- **Environment metadata** (OS, CPU, Python, OpenSSL version) for reproducibility
-
-[See a sample report](docs/sample-timing-report.html) · [Full documentation](docs/timing-guide.md)
-
-**What gets tested:**
-| Suite | Tests | What it checks |
-|-------|-------|---------------|
-| OpenSSL ML-KEM | 2 tests (768, 1024) | Does decapsulation leak whether a ciphertext is valid? |
-| OpenSSL ML-DSA | 6 tests (44/65/87 × sign/verify) | Does signing leak message content? Does verify leak validity? |
-| Calibration | 2 tests (leaky + safe) | Is the harness itself working correctly? |
-
-**Options:**
-```
-pqc-bench timing                           # all OpenSSL tests (default)
-pqc-bench timing --suite calibration       # just calibration
-pqc-bench timing --suite all               # everything
-pqc-bench timing -n 50000                  # more samples = higher sensitivity
-pqc-bench timing --html report.html        # shareable HTML report
-pqc-bench timing --json data.json          # machine-readable output
-pqc-bench timing --list-tests              # show all available tests
-```
-
-### Coming soon: TLS handshake benchmarks
-
-Measure what post-quantum security costs in real TLS connections on your network. Compare classical vs hybrid vs PQC-only. Get a report that tells your team whether the performance cost matters for your use case.
-
-```
-pqc-bench tls                           # quick benchmark
-pqc-bench tls --scenario mobile         # simulate 50ms RTT, 1% loss
-pqc-bench tls --html tls-report.html    # shareable report
-```
-
-## Setup
-
-Requires Python 3.15+ (for PQC support in the ssl module).
-
-```
+**Step 2: Clone and set up**
+```bash
+git clone https://github.com/jmrwilliams/pqc-bench.git
+cd pqc-bench
 uv python install 3.15
 uv sync --extra test
 ```
 
-Or with pip:
-```
-pip install pqc-bench
-```
-
-## What's inside
-
-Three layers, each a tool:
-
-1. **Reference implementations** of ML-KEM (FIPS 203) and ML-DSA (FIPS 204) in Python, validated against NIST test vectors. Written to be read alongside the specs, not for production use.
-
-2. **Timing analysis harness** that tests PQC libraries for side-channel leaks. Points at a library, runs thousands of measurements, and tells you if it leaks. *(Working now.)*
-
-3. **TLS benchmarks** that measure the real-world cost of PQC in TLS 1.3 handshakes. *(Coming soon.)*
-
-## Project structure
-
-```
-src/pqc_bench/
-    mlkem/      ML-KEM (FIPS 203): key exchange
-    mldsa/      ML-DSA (FIPS 204): digital signatures
-    timing/     Timing side-channel harness
-    tls/        TLS 1.3 handshake benchmarks
-    vectors.py  Test vector download and verification
-    cli.py      CLI entry point
-tests/          125 automated tests
-docs/           Design decisions, sample reports
+**Step 3: Run the timing test**
+```bash
+uv run pqc-bench timing
 ```
 
-## References
+That's it. You'll see results in about 30 seconds.
 
-- [FIPS 203 (ML-KEM)](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf) and [FIPS 204 (ML-DSA)](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf)
-- [NIST ACVP-Server test vectors](https://github.com/usnistgov/ACVP-Server/tree/master/gen-val/json-files)
-- [dudect](https://github.com/oreparaz/dudect) — the constant-time testing methodology this harness is based on
-- ["Enough Polynomials and Linear Algebra to Implement Kyber"](https://words.filippo.io/kyber-math/) by Filippo Valsorda
+## What you get
+
+`pqc-bench timing` runs **12 tests** against OpenSSL's post-quantum cryptography:
+
+```
+============================================================
+  OpenSSL ML-KEM  (key exchange)
+============================================================
+  ✅ PASS  ML-KEM-768 Encaps    (40µs vs 40µs)
+  ✅ PASS  ML-KEM-768 Decaps    (40µs vs 40µs)
+  ✅ PASS  ML-KEM-1024 Encaps   (55µs vs 55µs)
+  ✅ PASS  ML-KEM-1024 Decaps   (56µs vs 56µs)
+
+============================================================
+  OpenSSL ML-DSA  (digital signatures)
+============================================================
+  ✅ PASS  ML-DSA-44 Sign    (122µs vs 122µs)
+  ✅ PASS  ML-DSA-65 Sign    (195µs vs 196µs)
+  ✅ PASS  ML-DSA-87 Sign    (249µs vs 249µs)
+  ❌ FAIL  ML-DSA-44 Verify  (34µs vs 3µs)  *
+  ❌ FAIL  ML-DSA-65 Verify  (52µs vs 4µs)  *
+  ❌ FAIL  ML-DSA-87 Verify  (90µs vs 4µs)  *
+
+============================================================
+  Calibration
+============================================================
+  ❌ FAIL  Leaky comparison  (expected — proves the harness works)
+  ✅ PASS  Safe comparison   (expected)
+
+  12 tests: 7 passed, 0 warnings, 5 failed
+```
+
+\* ML-DSA Verify FAILs are expected and not a vulnerability — OpenSSL rejects malformed signatures early as a performance optimization. The inputs to Verify are public, so no secrets are leaked. See the [timing guide](docs/timing-guide.md) for a full explanation.
+
+### Generate a shareable report
+
+```bash
+uv run pqc-bench timing --suite all --html report.html
+```
+
+Opens in any browser. Self-contained HTML with:
+- Plain-language explanations of what each test means
+- Pass/warn/fail verdicts with statistical confidence
+- Detailed timing data for engineers
+- Your environment info (OS, CPU, OpenSSL version) for reproducibility
+
+[See a sample report](docs/sample-timing-report.html)
+
+### What's being tested
+
+| Algorithm | Operation | # Tests | What the test checks |
+|-----------|-----------|---------|---------------------|
+| **ML-KEM-768** | Encaps + Decaps | 2 | Does key exchange leak whether a ciphertext is valid? |
+| **ML-KEM-1024** | Encaps + Decaps | 2 | Same, at higher security level |
+| **ML-DSA-44** | Sign + Verify | 2 | Does signing leak message content? Does verify leak validity? |
+| **ML-DSA-65** | Sign + Verify | 2 | Same, at higher security level |
+| **ML-DSA-87** | Sign + Verify | 2 | Same, at highest security level |
+| **Calibration** | Leaky + Safe compare | 2 | Is the harness itself working? |
+
+**ML-KEM** (FIPS 203) is the new standard for quantum-resistant key exchange. It's what your browser uses when it negotiates an encrypted connection. ML-KEM-768 is the default for TLS. ML-KEM-1024 is the high-security variant. ML-KEM-512 is not tested because pyca/cryptography doesn't expose it.
+
+**ML-DSA** (FIPS 204) is the new standard for quantum-resistant digital signatures. It's used for certificates, code signing, and authentication. We test all three security levels.
+
+**The library being tested** is OpenSSL, accessed through [pyca/cryptography](https://cryptography.io/). This is the same OpenSSL that Python's `ssl` module uses. The specific version tested is recorded in the report.
+
+### Why this matters
+
+If a cryptographic operation takes longer when processing a secret value, an attacker who can measure the response time can recover that secret. This has been demonstrated against real PQC implementations:
+
+- **KyberSlash** (2023): a timing leak in widely deployed Kyber code caused by secret-dependent integer division.
+- **Guo-Johansson-Nilsson** (CRYPTO 2020): a full key recovery attack on ML-KEM through timing the ciphertext comparison in decapsulation.
+
+This tool checks for exactly these kinds of leaks.
+
+## Command reference
+
+```bash
+# Run all OpenSSL tests (default)
+uv run pqc-bench timing
+
+# Run a specific suite
+uv run pqc-bench timing --suite openssl-mlkem    # just ML-KEM
+uv run pqc-bench timing --suite openssl-mldsa    # just ML-DSA
+uv run pqc-bench timing --suite calibration      # just calibration
+uv run pqc-bench timing --suite all              # everything
+
+# More samples = more sensitive (default: 10,000)
+uv run pqc-bench timing -n 50000
+
+# Generate reports
+uv run pqc-bench timing --html report.html       # HTML report
+uv run pqc-bench timing --json data.json         # JSON report
+
+# List all available tests
+uv run pqc-bench timing --list-tests
+```
+
+## Full documentation
+
+- **[Timing guide](docs/timing-guide.md)**: what each test does, how to read results, methodology, limitations, how to add your own tests
+- **[Design decisions](docs/decisions.md)**: why the tool is built the way it is
+- **[Sample report](docs/sample-timing-report.html)**: what the HTML output looks like
+
+## Also included: PQC reference implementations
+
+The project includes readable Python implementations of ML-KEM (FIPS 203), validated against NIST test vectors. These are educational — not constant-time, not for production use — but useful for understanding what OpenSSL is doing under the hood.
+
+## Coming soon
+
+- **TLS benchmarks**: measure the real-world cost of post-quantum security in TLS handshakes on your network
+- **liboqs testing**: test the Open Quantum Safe library in addition to OpenSSL
 
 ## License
 
