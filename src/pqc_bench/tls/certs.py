@@ -45,6 +45,59 @@ def _validity() -> tuple[datetime.datetime, datetime.datetime]:
 
 
 @lru_cache(maxsize=4)
+def rsa2048_chain() -> CertChain:
+    """Generate an RSA-2048 CA + leaf chain."""
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    not_before, not_after = _validity()
+
+    ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    ca_cert = (
+        x509.CertificateBuilder()
+        .subject_name(_make_name("pqc-bench RSA-2048 CA"))
+        .issuer_name(_make_name("pqc-bench RSA-2048 CA"))
+        .public_key(ca_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(not_before)
+        .not_valid_after(not_after)
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .sign(ca_key, hashes.SHA256())
+    )
+
+    leaf_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    leaf_cert = (
+        x509.CertificateBuilder()
+        .subject_name(_make_name("pqc-bench RSA-2048 leaf"))
+        .issuer_name(ca_cert.subject)
+        .public_key(leaf_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(not_before)
+        .not_valid_after(not_after)
+        .add_extension(
+            x509.SubjectAlternativeName([x509.DNSName("localhost")]),
+            critical=False,
+        )
+        .sign(ca_key, hashes.SHA256())
+    )
+
+    return CertChain(
+        ca_cert_pem=ca_cert.public_bytes(serialization.Encoding.PEM),
+        ca_key_pem=ca_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption(),
+        ),
+        leaf_cert_pem=leaf_cert.public_bytes(serialization.Encoding.PEM),
+        leaf_key_pem=leaf_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption(),
+        ),
+        sig_algorithm="RSA-2048",
+    )
+
+
+@lru_cache(maxsize=4)
 def ecdsa_chain() -> CertChain:
     """Generate an ECDSA P-256 CA + leaf chain."""
     not_before, not_after = _validity()

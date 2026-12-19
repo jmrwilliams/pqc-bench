@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from pqc_bench.tls.certs import CertChain, ecdsa_chain, mldsa65_chain
+from pqc_bench.tls.certs import CertChain, ecdsa_chain, mldsa65_chain, rsa2048_chain
 from pqc_bench.tls.handshake import HandshakeResult, do_handshake, _make_contexts
 
 
@@ -40,15 +40,17 @@ class Config:
 CONFIGS = [
     Config("X25519 + ECDSA",
            "X25519", ecdsa_chain,
-           "Classical. What most of the web uses today."),
+           "Classical with ECDSA. What most public websites use today."),
+    Config("X25519 + RSA-2048",
+           "X25519", rsa2048_chain,
+           "Classical with RSA certificates. Still common in enterprise."),
     Config("X25519MLKEM768 + ECDSA",
            "X25519MLKEM768", ecdsa_chain,
            "Hybrid key exchange with classical certificates. "
            "What Chrome/Firefox negotiate today."),
     Config("MLKEM768 + ECDSA",
            "MLKEM768", ecdsa_chain,
-           "PQ-only key exchange with classical certificates. "
-           "No classical fallback in the key exchange."),
+           "PQ-only key exchange with classical certificates."),
     Config("X25519 + ML-DSA-65",
            "X25519", mldsa65_chain,
            "Classical key exchange with post-quantum certificates."),
@@ -397,8 +399,11 @@ summary { cursor: pointer; color: #666; font-size: 0.9rem; }
 
   <h2>What the configurations mean</h2>
   <ul style="margin: 10px 0 10px 20px;">
+    <li><strong>X25519 + RSA-2048</strong>: Classical with RSA certificates. Still
+    common in enterprise environments. RSA-2048 certs are larger than ECDSA but
+    much smaller than ML-DSA-65.</li>
     <li><strong>X25519 + ECDSA</strong>: The baseline. Classical key exchange and
-    classical certificates. This is what most websites use today.</li>
+    classical certificates. This is what most public websites use today.</li>
     <li><strong>X25519MLKEM768 + ECDSA</strong>: Hybrid key exchange (classical +
     quantum-resistant) with classical certificates. This is what Chrome, Firefox,
     and Cloudflare negotiate today. The key exchange is bigger, but certificates
