@@ -137,6 +137,23 @@ uv run pqc-bench timing --list-tests
 
 The project includes readable Python implementations of ML-KEM (FIPS 203), validated against NIST test vectors. These are educational — not constant-time, not for production use — but useful for understanding what OpenSSL is doing under the hood.
 
+### Test your own library
+
+Create a test file for any PQC library with Python bindings:
+
+```bash
+# Get a template
+pqc-bench timing --custom-template > my_test.py
+
+# Edit it (change setup/make_class_a/make_class_b/operation)
+# Then run it
+pqc-bench timing --custom my_test.py --html my_report.html
+```
+
+The template has four functions to fill in: `setup()` to initialize your library, `make_class_a()` and `make_class_b()` to generate two types of input, and `operation()` to do the work you want to time. The tool handles measurement, statistics, and reporting.
+
+A working example is in `examples/test_my_library.py`.
+
 ## Coming soon
 
 - **TLS benchmarks**: measure the real-world cost of post-quantum security in TLS handshakes on your network

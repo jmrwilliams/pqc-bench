@@ -128,8 +128,19 @@ def kat() -> None:
     "--list-tests", is_flag=True, default=False,
     help="List all available tests and exit.",
 )
+@click.option(
+    "--custom", "custom_path",
+    type=click.Path(exists=True),
+    default=None,
+    help="Run a custom test from a Python file. See --custom-template.",
+)
+@click.option(
+    "--custom-template", is_flag=True, default=False,
+    help="Print a template for a custom test file and exit.",
+)
 def timing(suite: str, samples: int, html_path: str | None,
-           json_path: str | None, list_tests: bool) -> None:
+           json_path: str | None, list_tests: bool,
+           custom_path: str | None, custom_template: bool) -> None:
     """Test PQC libraries for timing side-channel leaks.
 
     Runs cryptographic operations thousands of times with two types of input
@@ -141,13 +152,19 @@ def timing(suite: str, samples: int, html_path: str | None,
       pqc-bench timing                           # test OpenSSL (default)
       pqc-bench timing --suite calibration       # run calibration checks
       pqc-bench timing --suite all --html r.html # test everything, HTML report
+      pqc-bench timing --custom my_test.py       # test your own library
+      pqc-bench timing --custom-template > t.py  # get a template to edit
       pqc-bench timing -n 50000 --json data.json # more samples, JSON output
-      pqc-bench timing --list-tests              # show available tests
     """
     from pqc_bench.timing.measure import TimingConfig
     from pqc_bench.timing.targets import SUITES
     from pqc_bench.timing.environment import capture as capture_env
     from pqc_bench.timing.report import to_html, to_json
+
+    if custom_template:
+        from pqc_bench.timing.custom import CUSTOM_TEST_TEMPLATE
+        click.echo(CUSTOM_TEST_TEMPLATE)
+        return
 
     if list_tests:
         for key, s in SUITES.items():
@@ -155,66 +172,87 @@ def timing(suite: str, samples: int, html_path: str | None,
             click.echo(f"    {s['description']}")
             for fn in s["tests"]:
                 click.echo(f"      - {fn.__name__.replace('test_', '')}")
+        click.echo(f"\n  custom: Your own library")
+        click.echo(f"    pqc-bench timing --custom my_test.py")
+        click.echo(f"    pqc-bench timing --custom-template > my_test.py  (get started)")
         click.echo()
         return
 
     config = TimingConfig(samples_per_class=samples)
     env = capture_env()
 
-    # Resolve which suites to run
-    if suite == "all":
-        suite_keys = list(SUITES.keys())
-    elif suite == "openssl":
-        suite_keys = ["openssl-mlkem", "openssl-mldsa"]
-    else:
-        suite_keys = [suite]
-
     results = []
-    for suite_key in suite_keys:
-        s = SUITES[suite_key]
 
-        check = s.get("check")
-        if check:
-            err = check()
-            if err:
-                click.echo(f"\nSkipping {s['name']}:\n  {err}\n")
-                continue
+    # Run custom test if provided
+    if custom_path:
+        from pqc_bench.timing.custom import load_custom_test, run_custom_test
 
-        click.echo(f"\n{'='*60}")
-        click.echo(f"  {s['name']}")
-        click.echo(f"  {s['description']}")
-        click.echo(f"{'='*60}")
+        click.echo(f"\nLoading custom test: {custom_path}")
+        test = load_custom_test(custom_path)
+        mod = test["module"]
+        click.echo(f"  Target: {mod.target_name}")
+        click.echo(f"  Operation: {mod.operation_name}")
+        click.echo(f"  Running {samples:,} measurements per class...\n")
 
-        for test_fn in s["tests"]:
-            name = test_fn.__name__.replace("test_", "").replace("_", " ")
-            click.echo(f"\n  Running: {name} ({samples:,} samples)...")
+        result = run_custom_test(test, config)
+        results.append(result)
 
-            result = test_fn(config)
-            results.append(result)
+        click.echo(result.summary())
+        click.echo(f"\n  Completed in {result.elapsed_seconds:.1f}s\n")
 
-            # One-line result
-            v = result.verdict
-            t = result.test
-            if v == "PASS":
-                icon = "\u2705"
-            elif v == "WARN":
-                icon = "\u26a0\ufe0f"
-            else:
-                icon = "\u274c"
+    else:
+        # Run built-in suites
+        if suite == "all":
+            suite_keys = list(SUITES.keys())
+        elif suite == "openssl":
+            suite_keys = ["openssl-mlkem", "openssl-mldsa"]
+        else:
+            suite_keys = [suite]
 
-            def fmt(ns):
-                if abs(ns) >= 1_000_000:
-                    return f"{ns/1e6:.1f}ms"
-                elif abs(ns) >= 1_000:
-                    return f"{ns/1e3:.1f}\u00b5s"
-                return f"{ns:.0f}ns"
+        for suite_key in suite_keys:
+            s = SUITES[suite_key]
 
-            click.echo(
-                f"  {icon} {v:4s}  |t|={t.abs_t:6.1f}  "
-                f"diff={fmt(t.mean_diff_ns):>10s}  "
-                f"({fmt(t.mean_a)} vs {fmt(t.mean_b)})  "
-                f"[{result.elapsed_seconds:.1f}s]"
-            )
+            check = s.get("check")
+            if check:
+                err = check()
+                if err:
+                    click.echo(f"\nSkipping {s['name']}:\n  {err}\n")
+                    continue
+
+            click.echo(f"\n{'='*60}")
+            click.echo(f"  {s['name']}")
+            click.echo(f"  {s['description']}")
+            click.echo(f"{'='*60}")
+
+            for test_fn in s["tests"]:
+                name = test_fn.__name__.replace("test_", "").replace("_", " ")
+                click.echo(f"\n  Running: {name} ({samples:,} samples)...")
+
+                result = test_fn(config)
+                results.append(result)
+
+                v = result.verdict
+                t = result.test
+                if v == "PASS":
+                    icon = "\u2705"
+                elif v == "WARN":
+                    icon = "\u26a0\ufe0f"
+                else:
+                    icon = "\u274c"
+
+                def fmt(ns):
+                    if abs(ns) >= 1_000_000:
+                        return f"{ns/1e6:.1f}ms"
+                    elif abs(ns) >= 1_000:
+                        return f"{ns/1e3:.1f}\u00b5s"
+                    return f"{ns:.0f}ns"
+
+                click.echo(
+                    f"  {icon} {v:4s}  |t|={t.abs_t:6.1f}  "
+                    f"diff={fmt(t.mean_diff_ns):>10s}  "
+                    f"({fmt(t.mean_a)} vs {fmt(t.mean_b)})  "
+                    f"[{result.elapsed_seconds:.1f}s]"
+                )
 
     if not results:
         click.echo("No tests could be run.")
