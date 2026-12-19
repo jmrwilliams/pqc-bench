@@ -45,12 +45,19 @@ CONFIGS = [
            "X25519MLKEM768", ecdsa_chain,
            "Hybrid key exchange with classical certificates. "
            "What Chrome/Firefox negotiate today."),
+    Config("MLKEM768 + ECDSA",
+           "MLKEM768", ecdsa_chain,
+           "PQ-only key exchange with classical certificates. "
+           "No classical fallback in the key exchange."),
     Config("X25519 + ML-DSA-65",
            "X25519", mldsa65_chain,
            "Classical key exchange with post-quantum certificates."),
     Config("X25519MLKEM768 + ML-DSA-65",
            "X25519MLKEM768", mldsa65_chain,
            "Fully post-quantum: hybrid key exchange + PQ certificates."),
+    Config("MLKEM768 + ML-DSA-65",
+           "MLKEM768", mldsa65_chain,
+           "PQ-only everything: no classical cryptography at all."),
 ]
 
 
@@ -211,7 +218,8 @@ def format_summary(results: list[ConfigResult]) -> str:
         return ""
 
     baseline = results[0]
-    hybrid = next((r for r in results if "MLKEM" in r.config.group and "ECDSA" in r.config.name), None)
+    hybrid = next((r for r in results if "X25519MLKEM" in r.config.group and "ECDSA" in r.config.name), None)
+    pq_only_kex = next((r for r in results if r.config.group == "MLKEM768" and "ECDSA" in r.config.name), None)
     full_pq = next((r for r in results if "MLKEM" in r.config.group and "ML-DSA" in r.config.name), None)
 
     parts = []
@@ -225,6 +233,21 @@ def format_summary(results: list[ConfigResult]) -> str:
             f"to the handshake and takes {abs(pct):.0f}% "
             f"{'longer' if dt >= 0 else 'less time'} than classical."
         )
+
+    if pq_only_kex and hybrid:
+        dt_diff = pq_only_kex.p50_ms - hybrid.p50_ms
+        db_diff = pq_only_kex.median_total - hybrid.median_total
+        if abs(db_diff) < 100:
+            parts.append(
+                f"Dropping the classical X25519 from the key exchange "
+                f"(PQ-only MLKEM768) saves almost nothing ({db_diff:+,d} bytes)."
+            )
+        else:
+            parts.append(
+                f"PQ-only key exchange (MLKEM768, no X25519) "
+                f"{'saves' if db_diff < 0 else 'adds'} {abs(db_diff):,d} bytes "
+                f"compared to hybrid."
+            )
 
     if full_pq:
         dt = full_pq.p50_ms - baseline.p50_ms
@@ -380,11 +403,15 @@ summary { cursor: pointer; color: #666; font-size: 0.9rem; }
     quantum-resistant) with classical certificates. This is what Chrome, Firefox,
     and Cloudflare negotiate today. The key exchange is bigger, but certificates
     stay the same size.</li>
+    <li><strong>MLKEM768 + ECDSA</strong>: PQ-only key exchange (no classical fallback)
+    with classical certificates. Shows whether dropping X25519 saves anything.</li>
     <li><strong>X25519 + ML-DSA-65</strong>: Classical key exchange with post-quantum
     certificates. The certificates are much larger (~5x) because ML-DSA-65 public keys
     are 1,952 bytes and signatures are 3,309 bytes, compared to ~90 bytes for ECDSA.</li>
-    <li><strong>X25519MLKEM768 + ML-DSA-65</strong>: Everything post-quantum. Both larger
-    key exchange and larger certificates.</li>
+    <li><strong>X25519MLKEM768 + ML-DSA-65</strong>: Hybrid key exchange with PQ
+    certificates. Both larger key exchange and larger certificates.</li>
+    <li><strong>MLKEM768 + ML-DSA-65</strong>: Everything post-quantum, no classical
+    cryptography at all. The end state if classical algorithms are fully deprecated.</li>
   </ul>
 
   <h2>Why the byte counts matter</h2>

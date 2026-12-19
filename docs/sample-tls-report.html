@@ -29,10 +29,10 @@ summary { cursor: pointer; color: #666; font-size: 0.9rem; }
 </head>
 <body>
   <h1>pqc-bench TLS Benchmark</h1>
-  <div class="subtitle">2026-12-19 22:36 UTC &mdash; 4 configurations, 500 handshakes each</div>
+  <div class="subtitle">2026-12-19 22:40 UTC &mdash; 6 configurations, 500 handshakes each</div>
 
   <h2>Summary</h2>
-  <div class="summary"><p>Hybrid key exchange (X25519MLKEM768) adds 2,264 bytes to the handshake and takes 41% longer than classical. Full post-quantum (hybrid key exchange + ML-DSA-65 certificates) adds 15,770 bytes and 2.7ms. The server's response (15,656 bytes) exceeds the TCP initial congestion window (14,480 bytes), which means it won't fit in a single network burst. On a real network with latency, this adds an extra round trip to every new connection.</p></div>
+  <div class="summary"><p>Hybrid key exchange (X25519MLKEM768) adds 2,264 bytes to the handshake and takes 49% longer than classical. Dropping the classical X25519 from the key exchange (PQ-only MLKEM768) saves almost nothing (-64 bytes). Full post-quantum (hybrid key exchange + ML-DSA-65 certificates) adds 15,769 bytes and 3.2ms. The server's response (15,656 bytes) exceeds the TCP initial congestion window (14,480 bytes), which means it won't fit in a single network burst. On a real network with latency, this adds an extra round trip to every new connection.</p></div>
 
   <h2>What is this?</h2>
   <p>This report measures the cost of post-quantum cryptography in TLS 1.3 handshakes.
@@ -52,39 +52,55 @@ summary { cursor: pointer; color: #666; font-size: 0.9rem; }
     <tr>
           <td>X25519 + ECDSA</td>
           <td class="num">0.7</td>
-          <td class="num">1.8</td>
+          <td class="num">1.5</td>
           <td class="num">315</td>
-          <td class="num">1,062</td>
-          <td class="num">1,377</td>
+          <td class="num">1,063</td>
+          <td class="num">1,378</td>
         </tr>
 <tr>
           <td>X25519MLKEM768 + ECDSA<br><small>+0.3ms / +2,264B</small></td>
-          <td class="num">1.0</td>
-          <td class="num">1.9</td>
+          <td class="num">1.1</td>
+          <td class="num">2.1</td>
           <td class="num">1,491</td>
-          <td class="num">2,150</td>
-          <td class="num">3,641</td>
+          <td class="num">2,151</td>
+          <td class="num">3,642</td>
+        </tr>
+<tr>
+          <td>MLKEM768 + ECDSA<br><small>+0.1ms / +2,200B</small></td>
+          <td class="num">0.8</td>
+          <td class="num">1.5</td>
+          <td class="num">1,459</td>
+          <td class="num">2,119</td>
+          <td class="num">3,578</td>
         </tr>
 <tr class="warn">
-          <td>X25519 + ML-DSA-65<br><small>+2.6ms / +13,506B</small></td>
-          <td class="num">3.3</td>
-          <td class="num">8.5</td>
+          <td>X25519 + ML-DSA-65<br><small>+3.0ms / +13,505B</small></td>
+          <td class="num">3.7</td>
+          <td class="num">9.0</td>
           <td class="num">315</td>
           <td class="num">14,568</td>
           <td class="num">14,883</td>
         </tr>
 <tr class="warn">
-          <td>X25519MLKEM768 + ML-DSA-65<br><small>+2.7ms / +15,770B</small></td>
-          <td class="num">3.4</td>
-          <td class="num">7.4</td>
+          <td>X25519MLKEM768 + ML-DSA-65<br><small>+3.2ms / +15,769B</small></td>
+          <td class="num">3.9</td>
+          <td class="num">8.8</td>
           <td class="num">1,491</td>
           <td class="num">15,656</td>
           <td class="num">17,147</td>
         </tr>
+<tr class="warn">
+          <td>MLKEM768 + ML-DSA-65<br><small>+2.7ms / +15,705B</small></td>
+          <td class="num">3.4</td>
+          <td class="num">7.9</td>
+          <td class="num">1,459</td>
+          <td class="num">15,624</td>
+          <td class="num">17,083</td>
+        </tr>
 
   </table>
 
-  <div class="callout">⚠ <strong>X25519 + ML-DSA-65</strong>: The server sends 14,568 bytes, which exceeds the TCP initial congestion window (14,480 bytes). On a real network, this adds at least one extra round trip to every new connection.</div><div class="callout">⚠ <strong>X25519MLKEM768 + ML-DSA-65</strong>: The server sends 15,656 bytes, which exceeds the TCP initial congestion window (14,480 bytes). On a real network, this adds at least one extra round trip to every new connection.</div>
+  <div class="callout">⚠ <strong>X25519 + ML-DSA-65</strong>: The server sends 14,568 bytes, which exceeds the TCP initial congestion window (14,480 bytes). On a real network, this adds at least one extra round trip to every new connection.</div><div class="callout">⚠ <strong>X25519MLKEM768 + ML-DSA-65</strong>: The server sends 15,656 bytes, which exceeds the TCP initial congestion window (14,480 bytes). On a real network, this adds at least one extra round trip to every new connection.</div><div class="callout">⚠ <strong>MLKEM768 + ML-DSA-65</strong>: The server sends 15,624 bytes, which exceeds the TCP initial congestion window (14,480 bytes). On a real network, this adds at least one extra round trip to every new connection.</div>
 
   <h2>What the configurations mean</h2>
   <ul style="margin: 10px 0 10px 20px;">
@@ -94,11 +110,15 @@ summary { cursor: pointer; color: #666; font-size: 0.9rem; }
     quantum-resistant) with classical certificates. This is what Chrome, Firefox,
     and Cloudflare negotiate today. The key exchange is bigger, but certificates
     stay the same size.</li>
+    <li><strong>MLKEM768 + ECDSA</strong>: PQ-only key exchange (no classical fallback)
+    with classical certificates. Shows whether dropping X25519 saves anything.</li>
     <li><strong>X25519 + ML-DSA-65</strong>: Classical key exchange with post-quantum
     certificates. The certificates are much larger (~5x) because ML-DSA-65 public keys
     are 1,952 bytes and signatures are 3,309 bytes, compared to ~90 bytes for ECDSA.</li>
-    <li><strong>X25519MLKEM768 + ML-DSA-65</strong>: Everything post-quantum. Both larger
-    key exchange and larger certificates.</li>
+    <li><strong>X25519MLKEM768 + ML-DSA-65</strong>: Hybrid key exchange with PQ
+    certificates. Both larger key exchange and larger certificates.</li>
+    <li><strong>MLKEM768 + ML-DSA-65</strong>: Everything post-quantum, no classical
+    cryptography at all. The end state if classical algorithms are fully deprecated.</li>
   </ul>
 
   <h2>Why the byte counts matter</h2>
