@@ -64,3 +64,25 @@ Presets for common scenarios:
 Baseline comparison: the tool always measures the classical configuration (X25519 + ECDSA) first and reports PQC results as deltas: "+2.3 ms", "+9.1 KB". The summary interprets those deltas in context: "on a 50ms mobile link, quantum-resistant key exchange adds 2.3 ms (2.3%) to the handshake; quantum-resistant certificates add 9 KB to the server's first message, which exceeds the TCP initial window and adds one extra round trip (~50ms)."
 
 This changes the scope: Layer 3 is not just measurement code, it's output formatting, explanation, and a reusable HTML report. That's more work, but it makes the tool worth sharing.
+
+## 006: All three layers are community tools, not just exercises
+
+**Context:** The original prompt described Layer 1 as a learning exercise and Layer 2 as an internal harness. Only Layer 3 had a clear "other people use this" angle. But Layers 1 and 2 have genuine practical value if framed as tools.
+
+**Decision:** Every layer ships as something other people can run and get value from.
+
+**Layer 1 (reference implementations):**
+- Primary value: a readable reference that maps code to spec. When someone asks "how does ML-KEM actually work?", they can read the code, run it, change it, and see what breaks. Every function cites its FIPS algorithm number. Every variable uses the spec's names.
+- Secondary value: a test vector validator. If you're implementing ML-KEM in another language, you can compare your intermediate outputs against ours step by step, using the same CCTV and ACVP vectors.
+- The README and code comments explain things for a working engineer, not a PhD. No unexplained jargon. If a concept needs math, explain the math first.
+
+**Layer 2 (timing harness):**
+- Primary value: "is my PQC library safe from timing attacks?" Run one command, get a plain-language answer. The report says what was tested, whether it passed, what that means, and how confident the result is.
+- The detailed numbers (t-statistics, percentiles, detection floor) are there for engineers and auditors who need them, but the first thing you see is a summary in plain English.
+- Calibration with a deliberately leaky implementation so the report can say "this harness can detect leaks of X nanoseconds or larger at this sample count."
+- Output formats: terminal summary, JSON for automation, HTML for sharing.
+
+**Layer 3 (TLS benchmarks):** Already designed as a tool (see decision 005).
+
+**What this means for development:** code comments and docstrings explain things in plain language first, technical detail second. The CLI defaults are "just works" for the common case. Output always starts with a human-readable summary before showing data tables.
+
