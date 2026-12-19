@@ -123,6 +123,82 @@ class ConfigResult:
         return self.median_s2c > INITIAL_CWND_BYTES
 
 
+# ---------------------------------------------------------------------------
+# Scale projections
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ScaleProjection:
+    """What PQC costs at a given connection volume."""
+    label: str
+    connections_per_day: int
+    baseline_name: str
+    config_name: str
+    extra_bytes_per_handshake: int
+    extra_ms_per_handshake: float
+    extra_bandwidth_mb_per_day: float
+    extra_bandwidth_gb_per_month: float
+    cwnd_extra_rtt: bool
+    effective_latency_ms: float  # extra_ms + RTT if cwnd exceeded
+    baseline_handshakes_per_sec: float
+    config_handshakes_per_sec: float
+    throughput_reduction_pct: float
+
+
+SCALE_PRESETS = [
+    ("Small service", 10_000),
+    ("Medium service", 1_000_000),
+    ("Large service", 100_000_000),
+]
+
+
+def compute_scale(
+    results: list[ConfigResult],
+    rtt_ms: float = 50.0,
+) -> list[ScaleProjection]:
+    """Compute scale projections for each config vs the baseline."""
+    if not results:
+        return []
+
+    baseline = results[0]
+    projections = []
+
+    for label, conn_per_day in SCALE_PRESETS:
+        for cr in results[1:]:
+            extra_bytes = cr.median_total - baseline.median_total
+            extra_ms = cr.p50_ms - baseline.p50_ms
+
+            extra_bw_mb = (extra_bytes * conn_per_day) / (1024 * 1024)
+            extra_bw_gb_month = (extra_bw_mb * 30) / 1024
+
+            # If server response exceeds cwnd, add one RTT
+            cwnd_hit = cr.exceeds_cwnd and not baseline.exceeds_cwnd
+            effective_extra = extra_ms + (rtt_ms if cwnd_hit else 0)
+
+            # Throughput: handshakes/sec based on CPU time
+            baseline_hps = 1000 / baseline.p50_ms if baseline.p50_ms else 0
+            config_hps = 1000 / cr.p50_ms if cr.p50_ms else 0
+            reduction = ((baseline_hps - config_hps) / baseline_hps * 100) if baseline_hps else 0
+
+            projections.append(ScaleProjection(
+                label=label,
+                connections_per_day=conn_per_day,
+                baseline_name=baseline.config.name,
+                config_name=cr.config.name,
+                extra_bytes_per_handshake=extra_bytes,
+                extra_ms_per_handshake=extra_ms,
+                extra_bandwidth_mb_per_day=extra_bw_mb,
+                extra_bandwidth_gb_per_month=extra_bw_gb_month,
+                cwnd_extra_rtt=cwnd_hit,
+                effective_latency_ms=effective_extra,
+                baseline_handshakes_per_sec=baseline_hps,
+                config_handshakes_per_sec=config_hps,
+                throughput_reduction_pct=reduction,
+            ))
+
+    return projections
+
+
 def run_benchmark(
     samples: int = 500,
     warmup: int = 10,
@@ -219,6 +295,36 @@ def format_terminal(results: list[ConfigResult]) -> str:
         grp = cr.groups[0] if cr.groups else "?"
         sig = cr.sigalgs[0] if cr.sigalgs else "?"
         lines.append(f"  {cr.config.name:33s}  group={grp}  sig={sig}")
+
+    # Scale projections
+    projections = compute_scale(results)
+    if projections:
+        # Show the most relevant configs at medium scale
+        lines.append("")
+        lines.append("At scale (assuming 50ms network round trip):")
+        lines.append("")
+
+        # Group by scale
+        for scale_label, conn_per_day in SCALE_PRESETS:
+            scale_projs = [p for p in projections if p.label == scale_label]
+            # Pick the most interesting configs to show
+            interesting = [p for p in scale_projs
+                           if "MLKEM768" in p.config_name or "ML-DSA" in p.config_name]
+            if not interesting:
+                interesting = scale_projs[:2]
+
+            lines.append(f"  {scale_label} ({conn_per_day:,d} connections/day):")
+            for p in interesting:
+                bw = (f"{p.extra_bandwidth_mb_per_day:.0f} MB/day"
+                      if p.extra_bandwidth_mb_per_day < 1024
+                      else f"{p.extra_bandwidth_mb_per_day/1024:.1f} GB/day")
+                latency = f"+{p.effective_latency_ms:.1f}ms/conn"
+                if p.cwnd_extra_rtt:
+                    latency += " (incl. extra round trip)"
+                throughput = f"{p.throughput_reduction_pct:.0f}% fewer handshakes/sec"
+                short_name = p.config_name.replace("X25519MLKEM768", "hybrid").replace("MLKEM768", "PQ-only")
+                lines.append(f"    {short_name:36s}  {bw:>14s}  {latency}")
+            lines.append("")
 
     return "\n".join(lines)
 
@@ -346,6 +452,36 @@ def to_html(results: list[ConfigResult], env: dict) -> str:
                 f'to every new connection.</div>'
             )
 
+    # Scale projection rows for HTML
+    scale_rows = ""
+    projections = compute_scale(results)
+    for scale_label, conn_per_day in SCALE_PRESETS:
+        scale_projs = [p for p in projections if p.label == scale_label]
+        interesting = [p for p in scale_projs
+                       if "MLKEM768" in p.config_name or "ML-DSA" in p.config_name]
+        if not interesting:
+            interesting = scale_projs[:3]
+        for p in interesting:
+            bw = (f"{p.extra_bandwidth_mb_per_day:.0f} MB"
+                  if p.extra_bandwidth_mb_per_day < 1024
+                  else f"{p.extra_bandwidth_gb_per_month / 30 * 1024:.0f} MB")
+            bw_mo = (f"{p.extra_bandwidth_gb_per_month:.1f} GB"
+                     if p.extra_bandwidth_gb_per_month < 1024
+                     else f"{p.extra_bandwidth_gb_per_month/1024:.1f} TB")
+            latency = f"+{p.effective_latency_ms:.1f}ms"
+            if p.cwnd_extra_rtt:
+                latency += "*"
+            short = p.config_name
+            scale_rows += f"""<tr>
+              <td>{scale_label}</td>
+              <td>{conn_per_day:,d}</td>
+              <td>{short}</td>
+              <td class="num">{bw}/day</td>
+              <td class="num">{bw_mo}/mo</td>
+              <td class="num">{latency}</td>
+              <td class="num">{p.throughput_reduction_pct:.0f}%</td>
+            </tr>\n"""
+
     env_rows = "".join(f"<tr><td>{k}</td><td>{v}</td></tr>" for k, v in env.items())
 
     css = """
@@ -436,6 +572,23 @@ summary { cursor: pointer; color: #666; font-size: 0.9rem; }
   adds one full round trip to the handshake.</p>
   <p>With ECDSA certificates, the server's response easily fits. With ML-DSA-65 certificates,
   it doesn't — and that extra round trip can add 20-100ms depending on the connection.</p>
+
+  <h2>Impact at scale</h2>
+  <p>Per-handshake costs add up. The table below shows the additional bandwidth and
+  latency for each PQC configuration at different connection volumes, assuming
+  a 50ms network round trip. Configurations that exceed the TCP congestion window
+  get an extra 50ms per connection (marked with *).</p>
+  <table>
+    <tr>
+      <th>Scale</th><th>Conn/day</th><th>Configuration</th>
+      <th>Extra BW</th><th>Extra BW/mo</th>
+      <th>Latency</th><th>Throughput loss</th>
+    </tr>
+    {scale_rows}
+  </table>
+  <p><small>* Includes one extra network round trip (50ms) because the server's
+  response exceeds the TCP initial congestion window. Throughput loss is CPU-only
+  and assumes single-threaded handshake processing.</small></p>
 
   <details>
     <summary>Environment details</summary>
