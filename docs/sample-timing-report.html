@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pqc-bench Timing Report</title>
+<style>* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+       max-width: 900px; margin: 40px auto; padding: 0 20px; color: #1a1a1a;
+       line-height: 1.6; }
+h1 { font-size: 1.6rem; margin-bottom: 4px; }
+.subtitle { color: #666; font-size: 0.9rem; margin-bottom: 30px; }
+h2 { font-size: 1.2rem; margin: 30px 0 12px; border-bottom: 1px solid #e0e0e0;
+     padding-bottom: 6px; }
+.result-card { border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px;
+               margin-bottom: 20px; }
+.result-card.pass { border-left: 4px solid #22c55e; }
+.result-card.warn { border-left: 4px solid #f59e0b; }
+.result-card.fail { border-left: 4px solid #ef4444; }
+.verdict { font-size: 1.1rem; font-weight: 600; margin-bottom: 8px; }
+.verdict.pass { color: #16a34a; }
+.verdict.warn { color: #d97706; }
+.verdict.fail { color: #dc2626; }
+.explanation { color: #444; margin-bottom: 16px; }
+table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 0.9rem; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid #eee; }
+th { color: #666; font-weight: 500; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.env-table td:first-child { font-weight: 500; color: #666; width: 180px; }
+details { margin: 20px 0; }
+summary { cursor: pointer; color: #666; font-size: 0.9rem; }
+.footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid #e0e0e0;
+          color: #999; font-size: 0.8rem; }
+</style>
+</head>
+<body>
+  <h1>pqc-bench Timing Report</h1>
+  <div class="subtitle">2026-12-19 21:02 UTC &mdash; 2 passed, 1 leaks detected</div>
+
+  <h2>What is this?</h2>
+  <p>This report tests whether a PQC (post-quantum cryptography) library leaks
+  secret information through how long its operations take. If the library takes
+  a different amount of time depending on the secret input, an attacker who can
+  measure response times can recover the secret key.</p>
+  <p>Each test runs an operation thousands of times with two types of input and
+  checks whether one type consistently takes longer. A <strong>PASS</strong>
+  means no timing difference was detected. A <strong>FAIL</strong> means the
+  library leaks.</p>
+
+  <h2>Results</h2>
+  
+    <div class="result-card pass">
+      <div class="verdict pass">✅ pqc-bench (pure Python): PASS</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Valid ciphertexts and Tampered ciphertexts) took statistically the same time, with an average difference of -396 ns. This does not prove the code is constant-time — it means this test, at 5,000 samples on this machine, didn't find a difference.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>ML-KEM-768 Decaps</td></tr>
+        <tr><td>Samples per class</td><td class="num">5,000</td></tr>
+        <tr><td>Valid ciphertexts</td><td class="num">6.6 ms</td></tr>
+        <tr><td>Tampered ciphertexts</td><td class="num">6.6 ms</td></tr>
+        <tr><td>Mean difference</td><td class="num">-396 ns</td></tr>
+        <tr><td>|t| statistic</td><td class="num">0.0</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">123.4s</td></tr>
+      </table>
+    </div>
+    <div class="result-card pass">
+      <div class="verdict pass">✅ OpenSSL (via pyca/cryptography): PASS</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Valid ciphertexts and Tampered ciphertexts) took statistically the same time, with an average difference of -382 ns. This does not prove the code is constant-time — it means this test, at 5,000 samples on this machine, didn't find a difference.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>ML-KEM-768 Decaps</td></tr>
+        <tr><td>Samples per class</td><td class="num">5,000</td></tr>
+        <tr><td>Valid ciphertexts</td><td class="num">40.5 µs</td></tr>
+        <tr><td>Tampered ciphertexts</td><td class="num">40.9 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">-382 ns</td></tr>
+        <tr><td>|t| statistic</td><td class="num">1.6</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">0.7s</td></tr>
+      </table>
+    </div>
+    <div class="result-card fail">
+      <div class="verdict fail">❌ Deliberately leaky (calibration): FAIL</div>
+      <div class="explanation">A timing leak was detected. Matching (checks all bytes) took 18.9 µs on average, while Differs at byte 0 (immediate exit) took 132 ns — a difference of 18.8 µs (99.3%). The statistical confidence is |t| = 23.0, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>Byte-by-byte comparison (1088 bytes)</td></tr>
+        <tr><td>Samples per class</td><td class="num">5,000</td></tr>
+        <tr><td>Matching (checks all bytes)</td><td class="num">18.9 µs</td></tr>
+        <tr><td>Differs at byte 0 (immediate exit)</td><td class="num">132 ns</td></tr>
+        <tr><td>Mean difference</td><td class="num">18.8 µs</td></tr>
+        <tr><td>|t| statistic</td><td class="num">23.0</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">0.1s</td></tr>
+      </table>
+    </div>
+
+  <details>
+    <summary>Environment details</summary>
+    <table class="env-table">
+      <tr><td>os</td><td>Windows 10.0.26300</td></tr>
+<tr><td>cpu</td><td>Intel(R) Core(TM) Ultra 7 265H</td></tr>
+<tr><td>machine</td><td>AMD64</td></tr>
+<tr><td>hostname</td><td>Cerberus</td></tr>
+<tr><td>python</td><td>3.15.3</td></tr>
+<tr><td>openssl</td><td>OpenSSL 4.1.1 1 Dec 2026</td></tr>
+<tr><td>cryptography</td><td>51.0.1</td></tr>
+<tr><td>pqc_bench</td><td>0.1.0</td></tr>
+<tr><td>timer</td><td>QueryPerformanceCounter()</td></tr>
+<tr><td>timer_resolution_ns</td><td>100</td></tr>
+
+    </table>
+  </details>
+
+  <h2>How to read these results</h2>
+  <p>The key number is <strong>|t|</strong>, the absolute value of Welch's
+  t-statistic. It measures how confident we are that the two timing
+  distributions are different:</p>
+  <ul style="margin: 10px 0 10px 20px;">
+    <li><strong>|t| &lt; 4.5:</strong> PASS. No detectable difference. (This is
+    the TVLA threshold used in hardware side-channel evaluation.)</li>
+    <li><strong>4.5 &le; |t| &lt; 10:</strong> WARN. Possible difference, needs
+    more samples to be sure.</li>
+    <li><strong>|t| &ge; 10:</strong> FAIL. The timing difference is real. (This
+    is the threshold used by dudect, a widely-used constant-time testing tool.)</li>
+  </ul>
+  <p>A PASS does not prove constant-time behavior. It means this specific test,
+  at this sample count, on this machine, did not detect a leak. More samples or
+  a different test design might find one.</p>
+
+  <div class="footer">
+    Generated by <a href="https://github.com/jmrwilliams/pqc-bench">pqc-bench</a>
+    v0.1.0
+  </div>
+</body>
+</html>

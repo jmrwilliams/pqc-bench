@@ -1,0 +1,64 @@
+{
+  "tool": "pqc-bench timing",
+  "version": "0.1.0",
+  "timestamp": "2026-12-19T21:02:17.977894+00:00",
+  "environment": {
+    "os": "Windows 10.0.26300",
+    "cpu": "Intel(R) Core(TM) Ultra 7 265H",
+    "machine": "AMD64",
+    "hostname": "Cerberus",
+    "python": "3.15.3",
+    "openssl": "OpenSSL 4.1.1 1 Dec 2026",
+    "cryptography": "51.0.1",
+    "pqc_bench": "0.1.0",
+    "timer": "QueryPerformanceCounter()",
+    "timer_resolution_ns": 100
+  },
+  "results": [
+    {
+      "target": "pqc-bench (pure Python)",
+      "operation": "ML-KEM-768 Decaps",
+      "class_a": "Valid ciphertexts",
+      "class_b": "Tampered ciphertexts",
+      "samples_per_class": 5000,
+      "mean_a_ns": 6576938.8,
+      "mean_b_ns": 6577335.1,
+      "mean_diff_ns": -396.4,
+      "t_statistic": -0.02,
+      "abs_t": 0.02,
+      "verdict": "PASS",
+      "explanation": "No timing leak was detected. The two input classes (Valid ciphertexts and Tampered ciphertexts) took statistically the same time, with an average difference of -396 ns. This does not prove the code is constant-time \u2014 it means this test, at 5,000 samples on this machine, didn't find a difference.",
+      "elapsed_seconds": 123.4
+    },
+    {
+      "target": "OpenSSL (via pyca/cryptography)",
+      "operation": "ML-KEM-768 Decaps",
+      "class_a": "Valid ciphertexts",
+      "class_b": "Tampered ciphertexts",
+      "samples_per_class": 5000,
+      "mean_a_ns": 40501.5,
+      "mean_b_ns": 40883.1,
+      "mean_diff_ns": -381.6,
+      "t_statistic": -1.56,
+      "abs_t": 1.56,
+      "verdict": "PASS",
+      "explanation": "No timing leak was detected. The two input classes (Valid ciphertexts and Tampered ciphertexts) took statistically the same time, with an average difference of -382 ns. This does not prove the code is constant-time \u2014 it means this test, at 5,000 samples on this machine, didn't find a difference.",
+      "elapsed_seconds": 0.7
+    },
+    {
+      "target": "Deliberately leaky (calibration)",
+      "operation": "Byte-by-byte comparison (1088 bytes)",
+      "class_a": "Matching (checks all bytes)",
+      "class_b": "Differs at byte 0 (immediate exit)",
+      "samples_per_class": 5000,
+      "mean_a_ns": 18922.9,
+      "mean_b_ns": 131.5,
+      "mean_diff_ns": 18791.4,
+      "t_statistic": 23.0,
+      "abs_t": 23.0,
+      "verdict": "FAIL",
+      "explanation": "A timing leak was detected. Matching (checks all bytes) took 18.9 \u00b5s on average, while Differs at byte 0 (immediate exit) took 132 ns \u2014 a difference of 18.8 \u00b5s (99.3%). The statistical confidence is |t| = 23.0, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.",
+      "elapsed_seconds": 0.1
+    }
+  ]
+}
