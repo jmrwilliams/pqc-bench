@@ -94,6 +94,9 @@ _MLKEM768_CT_SIZE = 1088
 _MLKEM1024_CT_SIZE = 1568
 _MLKEM768_EK_SIZE = 1184
 _MLKEM1024_EK_SIZE = 1568
+# Uncompressed EC points: 0x04 || X || Y
+_P256_SHARE_SIZE = 65
+_P384_SHARE_SIZE = 97
 
 
 def _ec_public_bytes(key: ec.EllipticCurvePrivateKey) -> bytes:
@@ -135,6 +138,7 @@ class Handshake:
         split_client_hello: int | None = None,
         key_share_groups: list[str] | None = None,
         padding: int | None = None,
+        decaps_fn=None,
     ) -> None:
         self.transport = transport
         self.role = role
@@ -144,6 +148,11 @@ class Handshake:
         self.split_client_hello = split_client_hello
         self.key_share_groups = key_share_groups
         self.padding = padding
+        # Decapsulation used by the client flow: decaps_fn(dk, ct, params) -> ss.
+        # Defaults to the reference ML-KEM. Tests swap in deliberately broken
+        # implementations (e.g. a truncated ciphertext comparison) to build a
+        # client that `assure` must flag.
+        self._decaps = decaps_fn or mlkem_decaps
 
     def execute(self) -> HandshakeResult:
         """Run the handshake and return the result."""
@@ -233,9 +242,9 @@ class Handshake:
             if g == 'X25519MLKEM768':
                 share = mlkem768_ek + x25519_kp.public_bytes()
             elif g == 'SecP256r1MLKEM768':
-                share = mlkem768_ek + _ec_public_bytes(p256_key)
+                share = _ec_public_bytes(p256_key) + mlkem768_ek
             elif g == 'SecP384r1MLKEM1024':
-                share = mlkem1024_ek + _ec_public_bytes(p384_key)
+                share = _ec_public_bytes(p384_key) + mlkem1024_ek
             elif g == 'MLKEM768':
                 share = mlkem768_ek
             elif g == 'MLKEM1024':
@@ -329,27 +338,28 @@ class Handshake:
         if gid == GROUP_X25519MLKEM768:
             mlkem_ct = srv_share[:_MLKEM768_CT_SIZE]
             x25519_pk = srv_share[_MLKEM768_CT_SIZE:]
-            m_ss = mlkem_decaps(mlkem768_dk, mlkem_ct, MLKEM768)
+            m_ss = self._decaps(mlkem768_dk, mlkem_ct, MLKEM768)
             x_ss = x25519_kp.exchange(x25519_pk)
             ss = compute_hybrid_shared_secret(m_ss, x_ss)
         elif gid == GROUP_SECP256R1MLKEM768:
-            mlkem_ct = srv_share[:_MLKEM768_CT_SIZE]
-            ecdh_pk_bytes = srv_share[_MLKEM768_CT_SIZE:]
-            m_ss = mlkem_decaps(mlkem768_dk, mlkem_ct, MLKEM768)
+            # RFC 10024 4.2: ECDHE share first, then the ML-KEM ciphertext
+            ecdh_pk_bytes = srv_share[:_P256_SHARE_SIZE]
+            mlkem_ct = srv_share[_P256_SHARE_SIZE:]
+            m_ss = self._decaps(mlkem768_dk, mlkem_ct, MLKEM768)
             peer_pk = _ec_peer_key(ec.SECP256R1(), ecdh_pk_bytes)
             e_ss = p256_key.exchange(ec.ECDH(), peer_pk)
-            ss = compute_hybrid_shared_secret(m_ss, e_ss)
+            ss = compute_hybrid_shared_secret(m_ss, e_ss, ecdhe_first=True)
         elif gid == GROUP_SECP384R1MLKEM1024:
-            mlkem_ct = srv_share[:_MLKEM1024_CT_SIZE]
-            ecdh_pk_bytes = srv_share[_MLKEM1024_CT_SIZE:]
-            m_ss = mlkem_decaps(mlkem1024_dk, mlkem_ct, MLKEM1024)
+            ecdh_pk_bytes = srv_share[:_P384_SHARE_SIZE]
+            mlkem_ct = srv_share[_P384_SHARE_SIZE:]
+            m_ss = self._decaps(mlkem1024_dk, mlkem_ct, MLKEM1024)
             peer_pk = _ec_peer_key(ec.SECP384R1(), ecdh_pk_bytes)
             e_ss = p384_key.exchange(ec.ECDH(), peer_pk)
-            ss = compute_hybrid_shared_secret(m_ss, e_ss)
+            ss = compute_hybrid_shared_secret(m_ss, e_ss, ecdhe_first=True)
         elif gid == GROUP_MLKEM768:
-            ss = mlkem_decaps(mlkem768_dk, srv_share, MLKEM768)
+            ss = self._decaps(mlkem768_dk, srv_share, MLKEM768)
         elif gid == GROUP_MLKEM1024:
-            ss = mlkem_decaps(mlkem1024_dk, srv_share, MLKEM1024)
+            ss = self._decaps(mlkem1024_dk, srv_share, MLKEM1024)
         elif gid == GROUP_SECP256R1:
             peer_pk = _ec_peer_key(ec.SECP256R1(), srv_share)
             ss = p256_key.exchange(ec.ECDH(), peer_pk)
@@ -485,33 +495,38 @@ class Handshake:
             srv_share = m_ct + sx.public_bytes()
             ss = compute_hybrid_shared_secret(m_ss, x_ss)
         elif sel_group == 'SecP256r1MLKEM768':
-            ek = cs[:_MLKEM768_EK_SIZE]
-            ecdh_pk_bytes = cs[_MLKEM768_EK_SIZE:]
+            # RFC 10024 4.1/4.2: ECDHE share first, ML-KEM part second
+            ecdh_pk_bytes = cs[:_P256_SHARE_SIZE]
+            ek = cs[_P256_SHARE_SIZE:]
             m_ss, m_ct = mlkem_encaps(ek, MLKEM768)
             peer_pk = _ec_peer_key(ec.SECP256R1(), ecdh_pk_bytes)
             sx = ec.generate_private_key(ec.SECP256R1())
             e_ss = sx.exchange(ec.ECDH(), peer_pk)
             if 'ciphertext' in self.mutators:
                 m_ct = self.mutators['ciphertext'](m_ct)
-            srv_share = m_ct + _ec_public_bytes(sx)
-            ss = compute_hybrid_shared_secret(m_ss, e_ss)
+            srv_share = _ec_public_bytes(sx) + m_ct
+            ss = compute_hybrid_shared_secret(m_ss, e_ss, ecdhe_first=True)
         elif sel_group == 'SecP384r1MLKEM1024':
-            ek = cs[:_MLKEM1024_EK_SIZE]
-            ecdh_pk_bytes = cs[_MLKEM1024_EK_SIZE:]
+            ecdh_pk_bytes = cs[:_P384_SHARE_SIZE]
+            ek = cs[_P384_SHARE_SIZE:]
             m_ss, m_ct = mlkem_encaps(ek, MLKEM1024)
             peer_pk = _ec_peer_key(ec.SECP384R1(), ecdh_pk_bytes)
             sx = ec.generate_private_key(ec.SECP384R1())
             e_ss = sx.exchange(ec.ECDH(), peer_pk)
             if 'ciphertext' in self.mutators:
                 m_ct = self.mutators['ciphertext'](m_ct)
-            srv_share = m_ct + _ec_public_bytes(sx)
-            ss = compute_hybrid_shared_secret(m_ss, e_ss)
+            srv_share = _ec_public_bytes(sx) + m_ct
+            ss = compute_hybrid_shared_secret(m_ss, e_ss, ecdhe_first=True)
         elif sel_group == 'MLKEM768':
             m_ss, m_ct = mlkem_encaps(cs, MLKEM768)
+            if 'ciphertext' in self.mutators:
+                m_ct = self.mutators['ciphertext'](m_ct)
             srv_share = m_ct
             ss = m_ss
         elif sel_group == 'MLKEM1024':
             m_ss, m_ct = mlkem_encaps(cs, MLKEM1024)
+            if 'ciphertext' in self.mutators:
+                m_ct = self.mutators['ciphertext'](m_ct)
             srv_share = m_ct
             ss = m_ss
         elif sel_group == 'secp256r1':
@@ -581,17 +596,27 @@ class Handshake:
 
         # (k-l) Client Finished
         c_key, c_iv = derive_traffic_keys(c_hs)
-        cl_data = self._recv()
-        c2s += len(cl_data)
-        # Skip CCS records (OpenSSL sends one for middlebox compatibility)
-        remaining = cl_data
+        # Skip CCS records (OpenSSL sends one for middlebox compatibility).
+        # The CCS and the encrypted Finished can arrive in separate reads, so
+        # keep reading until the encrypted record shows up or the peer has
+        # nothing more to say.  Giving up after one read would report "no
+        # Finished" for a client that was merely a few milliseconds behind,
+        # which `assure` would then misread as the client rejecting us.
         enc_pl = None
-        while remaining:
-            ct, payload, remaining = parse_record(remaining)
-            if ct == ContentType.CHANGE_CIPHER_SPEC:
-                continue
-            if ct == ContentType.APPLICATION_DATA:
-                enc_pl = payload
+        for _ in range(4):
+            cl_data = self._recv()
+            if not cl_data:
+                break
+            c2s += len(cl_data)
+            remaining = cl_data
+            while remaining:
+                ct, payload, remaining = parse_record(remaining)
+                if ct == ContentType.CHANGE_CIPHER_SPEC:
+                    continue
+                if ct == ContentType.APPLICATION_DATA:
+                    enc_pl = payload
+                    break
+            if enc_pl is not None:
                 break
         if enc_pl is None:
             return HandshakeResult(

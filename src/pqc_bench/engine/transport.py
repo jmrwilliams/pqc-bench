@@ -9,6 +9,7 @@ from __future__ import annotations
 import abc
 import socket
 import ssl
+import threading
 from collections.abc import Callable
 
 from pqc_bench.engine.scope import ScopeConfig, ScopeError
@@ -79,6 +80,156 @@ class MemoryBIOTransport(Transport):
             if data:
                 return data
         return b''
+
+
+class LoopbackPair:
+    """Two engine endpoints wired together in one process (client <-> server).
+
+    Each endpoint runs in its own thread.  ``recv()`` returns data only once
+    the peer has gone quiet (it is itself blocked in ``recv()`` or has
+    finished), so a flight the peer wrote as several separate sends is
+    delivered whole.  That mirrors how a real peer's flight arrives and
+    keeps the single-read parsing in :class:`Handshake` deterministic.
+
+    Use :meth:`run` to drive a client and a server to completion.
+    """
+
+    def __init__(self, timeout: float = 15.0) -> None:
+        self._cond = threading.Condition()
+        self._timeout = timeout
+        self._buf = {'client': bytearray(), 'server': bytearray()}
+        self._waiting = {'client': False, 'server': False}
+        self._done = {'client': False, 'server': False}
+        self.client = _LoopbackEnd(self, 'client', 'server')
+        self.server = _LoopbackEnd(self, 'server', 'client')
+
+    def run(self, make_client, make_server):
+        """Run ``make_server(transport)`` in a thread and ``make_client`` here.
+
+        Both arguments are callables taking a transport and returning a
+        result (normally ``lambda t: Handshake(transport=t, ...).execute()``).
+        Returns ``(client_result, server_result)``.
+        """
+        box: dict = {}
+
+        def serve() -> None:
+            try:
+                box['server'] = make_server(self.server)
+            finally:
+                self.server.close()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        try:
+            client_result = make_client(self.client)
+        finally:
+            self.client.close()
+        thread.join(self._timeout)
+        return client_result, box.get('server')
+
+
+class _LoopbackEnd(Transport):
+    """One endpoint of a :class:`LoopbackPair`."""
+
+    def __init__(self, pair: LoopbackPair, me: str, peer: str) -> None:
+        self._pair = pair
+        self._me = me
+        self._peer = peer
+
+    def send(self, data: bytes) -> int:
+        p = self._pair
+        with p._cond:
+            p._buf[self._peer] += data
+            p._cond.notify_all()
+        return len(data)
+
+    def recv(self) -> bytes:
+        p = self._pair
+        with p._cond:
+            p._waiting[self._me] = True
+            p._cond.notify_all()
+            try:
+                p._cond.wait_for(
+                    lambda: p._done[self._me] or (
+                        len(p._buf[self._me]) > 0
+                        and (p._waiting[self._peer] or p._done[self._peer])
+                    ) or (
+                        p._done[self._peer] and not p._buf[self._me]
+                    ),
+                    timeout=p._timeout,
+                )
+            finally:
+                p._waiting[self._me] = False
+            data = bytes(p._buf[self._me])
+            p._buf[self._me].clear()
+            return data
+
+    def close(self) -> None:
+        p = self._pair
+        with p._cond:
+            p._done[self._me] = True
+            p._cond.notify_all()
+
+
+class SocketTransport(Transport):
+    """Transport over an already-connected socket, reading whole flights.
+
+    A TLS peer usually writes its flight as several sends, and TCP may hand
+    them to a single ``recv`` in pieces.  ``recv()`` therefore returns one
+    complete TLS record at least, then keeps reading until the stream goes
+    quiet for ``settle`` seconds, so :class:`Handshake` sees a whole flight.
+
+    This class does **not** check scope.  Whoever creates the connection is
+    responsible for that: :class:`TCPTransport` for outbound connections,
+    the ``assure client --listen`` listener for inbound ones.
+    """
+
+    def __init__(self, sock: socket.socket, *, timeout: float = 10.0,
+                 settle: float = 0.02) -> None:
+        self._sock = sock
+        self._timeout = timeout
+        self._settle = settle
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+    def send(self, data: bytes) -> int:
+        self._sock.sendall(data)
+        return len(data)
+
+    def recv(self) -> bytes:
+        self._sock.settimeout(self._timeout)
+        try:
+            first = self._sock.recv(65536)
+        except OSError:                      # timeout, reset, closed
+            return b''
+        if not first:
+            return b''
+        buf = bytearray(first)
+        # Make sure the first TLS record is complete (5-byte header + body).
+        while len(buf) < 5 or len(buf) < 5 + int.from_bytes(buf[3:5], 'big'):
+            try:
+                more = self._sock.recv(65536)
+            except OSError:
+                break
+            if not more:
+                break
+            buf += more
+        # Then take whatever else the peer has already sent.
+        self._sock.settimeout(self._settle)
+        while True:
+            try:
+                more = self._sock.recv(65536)
+            except OSError:
+                break
+            if not more:
+                break
+            buf += more
+        return bytes(buf)
+
+    def close(self) -> None:
+        try:
+            self._sock.close()
+        except OSError:
+            pass
 
 
 class TCPTransport(Transport):

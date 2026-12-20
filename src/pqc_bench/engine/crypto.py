@@ -160,10 +160,15 @@ class X25519KeyPair:
 # ---------------------------------------------------------------------------
 
 def compute_hybrid_shared_secret(
-    mlkem_ss: bytes, x25519_ss: bytes,
+    mlkem_ss: bytes, ecdhe_ss: bytes, *, ecdhe_first: bool = False,
 ) -> bytes:
-    """mlkem_ss || x25519_ss per RFC 10024 §4."""
-    return mlkem_ss + x25519_ss
+    """Concatenate the two component secrets per RFC 10024 section 4.3.
+
+    X25519MLKEM768 puts the ML-KEM secret first (the default).
+    SecP256r1MLKEM768 and SecP384r1MLKEM1024 put the ECDHE secret first
+    (``ecdhe_first=True``).
+    """
+    return ecdhe_ss + mlkem_ss if ecdhe_first else mlkem_ss + ecdhe_ss
 
 
 # ---------------------------------------------------------------------------

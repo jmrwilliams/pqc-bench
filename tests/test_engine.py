@@ -209,3 +209,60 @@ def test_mutated_mlkem_ciphertext_flipped_byte():
     result = hs.execute()
 
     assert result.success is False
+
+
+# ---------------------------------------------------------------------------
+# Interoperability with OpenSSL for every group the engine speaks.
+#
+# Regression: SecP256r1MLKEM768 and SecP384r1MLKEM1024 once worked only
+# engine-to-engine, because the engine used the X25519MLKEM768 layout
+# (ML-KEM first) and the wrong code point.  RFC 10024 puts the ECDHE part
+# first for the NIST-curve hybrids and assigns 0x11ED to SecP384r1MLKEM1024.
+# A self-test cannot catch that; only a different implementation can.
+# ---------------------------------------------------------------------------
+
+ALL_ENGINE_GROUPS = [
+    'X25519', 'secp256r1', 'secp384r1',
+    'X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024',
+    'MLKEM768', 'MLKEM1024',
+]
+
+
+@pytest.mark.parametrize('group', ALL_ENGINE_GROUPS)
+def test_engine_client_interoperates_with_openssl_server(group):
+    chain = ecdsa_chain()
+    server_obj, s_in, s_out = _make_openssl_server(chain, group)
+    transport = MemoryBIOTransport(
+        peer_in=s_in, peer_out=s_out, pump_fn=_make_pump(server_obj),
+    )
+    result = Handshake(transport=transport, role='client', groups=[group]).execute()
+    assert result.success is True, f'{group}: {result.error}'
+    assert result.negotiated_group == group
+
+
+@pytest.mark.parametrize('group', ALL_ENGINE_GROUPS)
+def test_engine_server_interoperates_with_openssl_client(group):
+    chain = ecdsa_chain()
+    client_obj, c_in, c_out = _make_openssl_client(chain, group)
+    transport = MemoryBIOTransport(
+        peer_in=c_in, peer_out=c_out, pump_fn=_make_pump(client_obj),
+    )
+    result = Handshake(
+        transport=transport, role='server', groups=[group], cert_chain=chain,
+    ).execute()
+    assert result.success is True, f'{group}: {result.error}'
+    assert result.negotiated_group == group
+
+
+def test_group_code_points_match_rfc_10024():
+    from pqc_bench.engine.extensions import GROUP_IDS
+    assert GROUP_IDS['SecP256r1MLKEM768'] == 0x11EB   # 4587
+    assert GROUP_IDS['X25519MLKEM768'] == 0x11EC      # 4588
+    assert GROUP_IDS['SecP384r1MLKEM1024'] == 0x11ED  # 4589
+
+
+def test_hybrid_secret_order_follows_rfc_10024():
+    from pqc_bench.engine.crypto import compute_hybrid_shared_secret
+    m, e = b'M' * 32, b'E' * 32
+    assert compute_hybrid_shared_secret(m, e) == m + e                     # X25519MLKEM768
+    assert compute_hybrid_shared_secret(m, e, ecdhe_first=True) == e + m   # NIST hybrids
