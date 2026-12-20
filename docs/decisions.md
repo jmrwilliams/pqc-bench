@@ -162,3 +162,47 @@ This changes the scope: Layer 3 is not just measurement code, it's output format
 
 **Decision:** Probe output is explicitly framed as a capability statement: "the server can negotiate these configurations, not that it always will." This disclaimer appears in every output format (terminal, HTML, CycloneDX JSON). The distinction matters because server configuration, client preferences, and load balancer policies all affect what actually gets negotiated in production.
 
+
+## 015: assure modifies ciphertexts in a way that keeps them decrypting to the same message
+
+**Context:** `assure` must tell "the comparison caught this byte" from "the comparison skipped this byte". If the modification is large, the ciphertext decrypts to a different message, the re-derived key differs either way, and a correct implementation looks the same as a broken one.
+
+**Alternatives:**
+- Flip arbitrary bits. Simple, but most flips change the decrypted message, so it can only detect a skipped byte when the seed is known and the decoy key can be checked.
+- Mutate only the ciphertext tail, as the wolfSSL write-up recommends. Finds the AVX2 bug, misses a skipped run elsewhere (the NEON bug skipped the second half).
+- For each byte, flip the bit that is the least significant bit of the compressed coefficient stored there.
+
+**Decision:** The third. It moves a decompressed coefficient by at most 13 (of 3329) in the u part and 208 in the v part, against a tolerated margin of 832, so the message decrypts unchanged and the real key coming back means exactly "this byte was not compared". A test checks this for every byte of ML-KEM-512, 768 and 1024. Where the secret seed is known (OpenSSL through pyca, the reference), the decoy key is also checked against `J(z||ciphertext)`.
+
+**Consequence:** A byte contains a bit with a low enough coefficient index in every case (worst case index 3), so every byte is testable. Sampled sweeps report a skipped range as "at least" the bytes seen accepted; `--positions all` gives exact edges.
+
+## 016: assure client: pqc-bench is the server, with controls and a hard line between "rejected" and "gone"
+
+**Context:** Testing a TLS client for an incomplete comparison needs the client to receive a modified ML-KEM ciphertext, which only a server can send. The signal is whether the client completes the handshake.
+
+**Decision:**
+- The engine's server sends the modified ciphertext. A client with a correct comparison derives the decoy key and cannot decrypt the server flight, so the handshake fails; a client that skips the byte finishes it.
+- An unmodified handshake must succeed before the sweep and again after it. Without that, "the handshake failed" could mean the client doesn't trust our certificate, doesn't offer the group, or has died, and every position would read as "rejected" (a false PASS).
+- If the client stops connecting, the sweep raises an error and produces **no verdict**. Treating "no connection" as "rejected" would make a crashed client look safe.
+- `--listen` serves loopback peers freely; any other peer must be in the scope file or its connection is closed without a handshake. Listening on a non-loopback address without a scope file is refused.
+- The server keeps reading until the client's encrypted Finished arrives or the peer is done. One read could miss a Finished that arrives a few milliseconds after the change-cipher-spec record and be miscounted as a rejection, which would hide a vulnerable client.
+
+**Alternatives considered:** driving the client over a real network from the tool (needs the client's cooperation anyway and adds nothing the listener doesn't); one `recv` per flight (simpler, but produces the false-rejection above).
+
+## 017: Calibration doubles are built with hooks, not forked copies of the reference
+
+**Context:** The checkpoint requires that a decapsulation with an incomplete comparison is detected for every parameter set, and that a client patched to compare half the ciphertext is flagged. That needs broken implementations to test against.
+
+**Decision:** `decaps_with_comparison()` re-implements FIPS 203 Algorithm 18 with the comparison passed in (a test checks it equals the reference decapsulation when the comparison is full), and `Handshake(decaps_fn=...)` lets the engine's client use it. `assure lab` runs correct and broken targets together and reports 14 of 14 as expected or exits non-zero. A broken target the tool flags is shown as CAUGHT, not FAIL; one it misses is MISSED.
+
+**Why:** A test tool that has only ever been shown correct code has not shown it can fail. The reference ML-KEM itself is unchanged.
+
+## 018: The engine's NIST-curve hybrids did not follow RFC 10024; self-interoperability hid it
+
+**Context:** Running `assure client` against OpenSSL showed that SecP256r1MLKEM768 and SecP384r1MLKEM1024 handshakes failed. The probe had been reporting "6/8 groups" and attributing the two missing ones to the OpenSSL build; that explanation was wrong.
+
+**Cause:** Three deviations from RFC 10024, all invisible when the engine talks to itself: the SecP384r1MLKEM1024 code point was 0x11EE instead of 0x11ED; both NIST-curve hybrids put the ML-KEM part first in the key shares (the RFC puts the ECDHE part first; only X25519MLKEM768 is ML-KEM first); and the combined secret was ML-KEM-first for all three (the RFC puts ECDHE first for the NIST curves).
+
+**Decision:** Fix the engine to the RFC and add interoperability tests that run every one of the eight groups against OpenSSL in both directions, plus tests pinning the code points and the secret order. Run against the old engine, exactly the four NIST-hybrid cases fail. The probe now reports 8/8.
+
+**Lesson:** A protocol implementation tested only against itself proves it is self-consistent, not that it is correct. Anything the engine speaks must be exercised against an independent implementation.

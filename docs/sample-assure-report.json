@@ -1,0 +1,2506 @@
+{
+  "tool": "pqc-bench assure",
+  "version": "0.1.0",
+  "timestamp": "2026-12-20T13:22:36.386194+00:00",
+  "environment": {
+    "os": "Windows 10.0.26300",
+    "cpu": "Intel(R) Core(TM) Ultra 7 265H",
+    "machine": "AMD64",
+    "hostname": "Cerberus",
+    "python": "3.15.3",
+    "openssl": "OpenSSL 4.1.1 1 Dec 2026",
+    "cryptography": "51.0.1",
+    "pqc_bench": "0.1.0",
+    "timer": "QueryPerformanceCounter()",
+    "timer_resolution_ns": 100
+  },
+  "scope_note": "What a FAIL means: the code returned the real shared secret for a ciphertext that was modified in transit. Whether that lets an attacker recover the private key depends on the key. Static (reused) decapsulation keys, such as HPKE/ECH/OHTTP servers, KMS decapsulate APIs and keys embedded in devices, are exposed to key recovery. Ephemeral TLS keys (a fresh key per handshake) are only distinguishable, not recoverable. What a PASS means: every tested byte was rejected on this build and this CPU; it does not cover bytes that were not tested (see the coverage line) or other kinds of bugs.",
+  "results": [
+    {
+      "target": "OpenSSL ML-KEM-768 (via pyca/cryptography)",
+      "mode": "decaps",
+      "parameter_set": "ML-KEM-768",
+      "verdict": "PASS",
+      "expected": "pass",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 1088,
+      "positions_tested": 1088,
+      "positions_mode": "all",
+      "unchecked_ranges": [],
+      "unchecked_bytes": 0,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [],
+      "notes": [
+        "Decoy key checked against J(z||ciphertext) at every position."
+      ],
+      "elapsed_seconds": 0.14,
+      "summary": "Every modified ciphertext was rejected. (1088 of 1088 ciphertext bytes tested)"
+    },
+    {
+      "target": "OpenSSL ML-KEM-1024 (via pyca/cryptography)",
+      "mode": "decaps",
+      "parameter_set": "ML-KEM-1024",
+      "verdict": "PASS",
+      "expected": "pass",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 1568,
+      "positions_tested": 1568,
+      "positions_mode": "all",
+      "unchecked_ranges": [],
+      "unchecked_bytes": 0,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [],
+      "notes": [
+        "Decoy key checked against J(z||ciphertext) at every position."
+      ],
+      "elapsed_seconds": 0.25,
+      "summary": "Every modified ciphertext was rejected. (1568 of 1568 ciphertext bytes tested)"
+    },
+    {
+      "target": "ML-KEM-512 reference implementation",
+      "mode": "decaps",
+      "parameter_set": "ML-KEM-512",
+      "verdict": "PASS",
+      "expected": "pass",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 768,
+      "positions_tested": 123,
+      "positions_mode": "quick",
+      "unchecked_ranges": [],
+      "unchecked_bytes": 0,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [],
+      "notes": [
+        "Decoy key checked against J(z||ciphertext) at every position."
+      ],
+      "elapsed_seconds": 1.61,
+      "summary": "Every modified ciphertext was rejected. (123 of 768 ciphertext bytes tested)"
+    },
+    {
+      "target": "ML-KEM-768 reference implementation",
+      "mode": "decaps",
+      "parameter_set": "ML-KEM-768",
+      "verdict": "PASS",
+      "expected": "pass",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 1088,
+      "positions_tested": 143,
+      "positions_mode": "quick",
+      "unchecked_ranges": [],
+      "unchecked_bytes": 0,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [],
+      "notes": [
+        "Decoy key checked against J(z||ciphertext) at every position."
+      ],
+      "elapsed_seconds": 2.65,
+      "summary": "Every modified ciphertext was rejected. (143 of 1088 ciphertext bytes tested)"
+    },
+    {
+      "target": "ML-KEM-1024 reference implementation",
+      "mode": "decaps",
+      "parameter_set": "ML-KEM-1024",
+      "verdict": "PASS",
+      "expected": "pass",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 1568,
+      "positions_tested": 173,
+      "positions_mode": "quick",
+      "unchecked_ranges": [],
+      "unchecked_bytes": 0,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [],
+      "notes": [
+        "Decoy key checked against J(z||ciphertext) at every position."
+      ],
+      "elapsed_seconds": 4.5,
+      "summary": "Every modified ciphertext was rejected. (173 of 1568 ciphertext bytes tested)"
+    },
+    {
+      "target": "ML-KEM-512 reference with comparison skipping bytes 736-767",
+      "mode": "decaps",
+      "parameter_set": "ML-KEM-512",
+      "verdict": "FAIL",
+      "expected": "fail",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 768,
+      "positions_tested": 123,
+      "positions_mode": "quick",
+      "unchecked_ranges": [
+        [
+          736,
+          767
+        ]
+      ],
+      "unchecked_bytes": 32,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [
+        {
+          "byte": 736,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 737,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 738,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 739,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 740,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 741,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 742,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 743,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 744,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 745,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 746,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 747,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 748,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 749,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 750,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 751,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 752,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 753,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 754,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 755,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 756,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 757,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 758,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 759,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 760,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 761,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 762,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 763,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 764,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 765,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 766,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 767,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        }
+      ],
+      "notes": [
+        "Decoy key checked against J(z||ciphertext) at every position."
+      ],
+      "elapsed_seconds": 1.55,
+      "summary": "Decapsulation accepted a modified ciphertext. At least 32 bytes (4.2% of the ciphertext) are not covered by the comparison: bytes 736-767. (123 of 768 ciphertext bytes tested)"
+    },
+    {
+      "target": "ML-KEM-768 reference with comparison skipping bytes 1056-1087",
+      "mode": "decaps",
+      "parameter_set": "ML-KEM-768",
+      "verdict": "FAIL",
+      "expected": "fail",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 1088,
+      "positions_tested": 143,
+      "positions_mode": "quick",
+      "unchecked_ranges": [
+        [
+          1056,
+          1087
+        ]
+      ],
+      "unchecked_bytes": 32,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [
+        {
+          "byte": 1056,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1057,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1058,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1059,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1060,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1061,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1062,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1063,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1064,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1065,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1066,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1067,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1068,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1069,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1070,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1071,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1072,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1073,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1074,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1075,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1076,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1077,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1078,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1079,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1080,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1081,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1082,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1083,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1084,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1085,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1086,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1087,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        }
+      ],
+      "notes": [
+        "Decoy key checked against J(z||ciphertext) at every position."
+      ],
+      "elapsed_seconds": 2.7,
+      "summary": "Decapsulation accepted a modified ciphertext. At least 32 bytes (2.9% of the ciphertext) are not covered by the comparison: bytes 1056-1087. (143 of 1088 ciphertext bytes tested)"
+    },
+    {
+      "target": "ML-KEM-1024 reference with comparison skipping bytes 1536-1567",
+      "mode": "decaps",
+      "parameter_set": "ML-KEM-1024",
+      "verdict": "FAIL",
+      "expected": "fail",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 1568,
+      "positions_tested": 173,
+      "positions_mode": "quick",
+      "unchecked_ranges": [
+        [
+          1536,
+          1567
+        ]
+      ],
+      "unchecked_bytes": 32,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [
+        {
+          "byte": 1536,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1537,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1538,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1539,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1540,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1541,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1542,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1543,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1544,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1545,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1546,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1547,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1548,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1549,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1550,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1551,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1552,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1553,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1554,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1555,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1556,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1557,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1558,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1559,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1560,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1561,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1562,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1563,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1564,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1565,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1566,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1567,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        }
+      ],
+      "notes": [
+        "Decoy key checked against J(z||ciphertext) at every position."
+      ],
+      "elapsed_seconds": 4.51,
+      "summary": "Decapsulation accepted a modified ciphertext. At least 32 bytes (2.0% of the ciphertext) are not covered by the comparison: bytes 1536-1567. (173 of 1568 ciphertext bytes tested)"
+    },
+    {
+      "target": "ML-KEM-1024 reference with comparison skipping bytes 784-1567",
+      "mode": "decaps",
+      "parameter_set": "ML-KEM-1024",
+      "verdict": "FAIL",
+      "expected": "fail",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 1568,
+      "positions_tested": 173,
+      "positions_mode": "quick",
+      "unchecked_ranges": [
+        [
+          784,
+          1567
+        ]
+      ],
+      "unchecked_bytes": 784,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [
+        {
+          "byte": 784,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 800,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 816,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 832,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 848,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 864,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 880,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 896,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 912,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 928,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 944,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 960,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 976,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 992,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1008,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1024,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1040,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1056,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1072,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1088,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1104,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1120,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1136,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1152,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1168,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1184,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1200,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1216,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1232,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1248,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1264,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1280,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1296,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1312,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1328,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1344,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1360,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1376,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1392,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1400,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1401,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1402,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1403,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1404,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1405,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1406,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1407,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1408,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1409,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1410,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1411,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1412,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1413,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1414,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1415,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1424,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1440,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1456,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1472,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1488,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1504,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1505,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1506,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1507,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1508,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1509,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1510,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1511,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1512,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1513,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1514,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1515,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1516,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1517,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1518,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1519,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1520,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1521,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1522,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1523,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1524,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1525,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1526,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1527,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1528,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1529,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1530,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1531,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1532,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1533,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1534,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1535,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1536,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1537,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1538,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1539,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1540,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1541,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1542,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1543,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1544,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1545,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1546,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1547,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1548,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1549,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1550,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1551,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1552,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1553,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1554,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1555,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1556,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1557,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1558,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1559,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1560,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1561,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1562,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1563,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1564,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1565,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1566,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        },
+        {
+          "byte": 1567,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "returned the real shared secret for a modified ciphertext"
+        }
+      ],
+      "notes": [
+        "Decoy key checked against J(z||ciphertext) at every position."
+      ],
+      "elapsed_seconds": 4.44,
+      "summary": "Decapsulation accepted a modified ciphertext. At least 784 bytes (50.0% of the ciphertext) are not covered by the comparison: bytes 784-1567. (173 of 1568 ciphertext bytes tested)"
+    },
+    {
+      "target": "OpenSSL TLS client, X25519MLKEM768 (3.5.10)",
+      "mode": "tls-client",
+      "parameter_set": "ML-KEM-768",
+      "verdict": "PASS",
+      "expected": "pass",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 1088,
+      "positions_tested": 143,
+      "positions_mode": "quick",
+      "unchecked_ranges": [],
+      "unchecked_bytes": 0,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [],
+      "notes": [],
+      "elapsed_seconds": 1.01,
+      "summary": "Every modified ciphertext was rejected. (143 of 1088 ciphertext bytes tested)"
+    },
+    {
+      "target": "OpenSSL TLS client, MLKEM1024 (3.5.10)",
+      "mode": "tls-client",
+      "parameter_set": "ML-KEM-1024",
+      "verdict": "PASS",
+      "expected": "pass",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 1568,
+      "positions_tested": 173,
+      "positions_mode": "quick",
+      "unchecked_ranges": [],
+      "unchecked_bytes": 0,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [],
+      "notes": [],
+      "elapsed_seconds": 1.56,
+      "summary": "Every modified ciphertext was rejected. (173 of 1568 ciphertext bytes tested)"
+    },
+    {
+      "target": "Engine reference client, X25519MLKEM768",
+      "mode": "tls-client",
+      "parameter_set": "ML-KEM-768",
+      "verdict": "PASS",
+      "expected": "pass",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 1088,
+      "positions_tested": 143,
+      "positions_mode": "quick",
+      "unchecked_ranges": [],
+      "unchecked_bytes": 0,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [],
+      "notes": [],
+      "elapsed_seconds": 2.84,
+      "summary": "Every modified ciphertext was rejected. (143 of 1088 ciphertext bytes tested)"
+    },
+    {
+      "target": "Engine client patched to compare only the first half",
+      "mode": "tls-client",
+      "parameter_set": "ML-KEM-768",
+      "verdict": "FAIL",
+      "expected": "fail",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 1088,
+      "positions_tested": 143,
+      "positions_mode": "quick",
+      "unchecked_ranges": [
+        [
+          544,
+          1087
+        ]
+      ],
+      "unchecked_bytes": 544,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [
+        {
+          "byte": 544,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 560,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 576,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 592,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 608,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 624,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 640,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 656,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 672,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 688,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 704,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 720,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 736,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 752,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 768,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 784,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 800,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 816,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 832,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 848,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 864,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 880,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 896,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 912,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 928,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 944,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 952,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 953,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 954,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 955,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 956,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 957,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 958,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 959,
+          "region": "u",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 960,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 961,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 962,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 963,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 964,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 965,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 966,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 967,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 976,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 992,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1008,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1024,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1025,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1026,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1027,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1028,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1029,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1030,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1031,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1032,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1033,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1034,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1035,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1036,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1037,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1038,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1039,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1040,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1041,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1042,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1043,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1044,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1045,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1046,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1047,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1048,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1049,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1050,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1051,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1052,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1053,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1054,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1055,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1056,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1057,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1058,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1059,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1060,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1061,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1062,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1063,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1064,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1065,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1066,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1067,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1068,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1069,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1070,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1071,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1072,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1073,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1074,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1075,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1076,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1077,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1078,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1079,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1080,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1081,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1082,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1083,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1084,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1085,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1086,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1087,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        }
+      ],
+      "notes": [],
+      "elapsed_seconds": 2.84,
+      "summary": "The client accepted a modified ciphertext. At least 544 bytes (50.0% of the ciphertext) are not covered by the comparison: bytes 544-1087. (143 of 1088 ciphertext bytes tested)"
+    },
+    {
+      "target": "Engine client patched to ignore the last 32 bytes",
+      "mode": "tls-client",
+      "parameter_set": "ML-KEM-768",
+      "verdict": "FAIL",
+      "expected": "fail",
+      "behaved_as_expected": true,
+      "ciphertext_bytes": 1088,
+      "positions_tested": 143,
+      "positions_mode": "quick",
+      "unchecked_ranges": [
+        [
+          1056,
+          1087
+        ]
+      ],
+      "unchecked_bytes": 32,
+      "control_ok": true,
+      "control_detail": "",
+      "non_rejected": [
+        {
+          "byte": 1056,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1057,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1058,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1059,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1060,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1061,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1062,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1063,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1064,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1065,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1066,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1067,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1068,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1069,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1070,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1071,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1072,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1073,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1074,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1075,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1076,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1077,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1078,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1079,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1080,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1081,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1082,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1083,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1084,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1085,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1086,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        },
+        {
+          "byte": 1087,
+          "region": "v",
+          "outcome": "ACCEPTED",
+          "detail": "client completed the handshake with a modified ciphertext"
+        }
+      ],
+      "notes": [],
+      "elapsed_seconds": 2.87,
+      "summary": "The client accepted a modified ciphertext. At least 32 bytes (2.9% of the ciphertext) are not covered by the comparison: bytes 1056-1087. (143 of 1088 ciphertext bytes tested)"
+    }
+  ]
+}

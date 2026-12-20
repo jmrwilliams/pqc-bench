@@ -98,12 +98,15 @@ CycloneDX 1.6-compatible JSON with crypto properties. Designed to round-trip wit
 **Real targets:** requires a scope file listing authorized targets.
 
 ```yaml
-# scope.yaml — targets you own and are authorized to test
+# scope.yaml: hosts you own and are authorized to test
+version: 1
 allow:
-  - "myserver.example.com:443"
-  - "*.internal.example.com:443"
-  - "10.0.0.0/8"
+  - myserver.example.com   # an exact hostname
+  - 192.0.2.10             # an exact IP address
+  - 10.0.0.0/8             # or a whole network
 ```
+
+The file must start with `version: 1`. Entries are matched against the host only (not the port), and are one of: an exact hostname, an exact IP address, or a CIDR network. Wildcards such as `*.example.com` are not supported; list each host. The scope also applies to `assure client --listen`, where it decides which *client* addresses the tool will serve.
 
 ```bash
 pqc-bench probe myserver.example.com:443 --scope scope.yaml

@@ -37,8 +37,8 @@ Check `pqc-assure-private/strategy/PROMPT-assurance-suite.md` for the current ch
 
 - **Python 3.15+**, uv for package management
 - **uv path:** `C:\Users\jmrwi\.local\bin` — prepend to PATH in every shell command
-- **CLI:** click, subcommands: `probe`, `timing`, `tls`, `report`, `vectors`, `kat`
-- **Testing:** pytest + hypothesis, 155+ tests currently passing
+- **CLI:** click, subcommands: `probe`, `assure` (`lab`, `decaps`, `client`), `timing`, `tls`, `report`, `vectors`, `kat`
+- **Testing:** pytest + hypothesis, 245+ tests currently passing (the suite takes about a minute)
 - **Reports:** self-contained HTML (inline CSS, no CDN), JSON, CycloneDX for probe
-- **Authorization:** `probe` requires a scope file for non-loopback targets (`engine/scope.py`)
+- **Authorization:** `probe` and `assure client --listen` require a scope file for non-loopback targets/peers (`engine/scope.py`; format: `version: 1` then an `allow:` list of exact hostnames, IPs or CIDRs, no wildcards or ports)
 - **CI:** GitHub Actions on PR + manual trigger only (not on push)

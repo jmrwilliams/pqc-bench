@@ -1,6 +1,6 @@
 # pqc-bench
 
-Adversarial testing and benchmarking for post-quantum cryptography. Probe TLS endpoints, test implementations for timing leaks, benchmark handshake costs.
+Adversarial testing and benchmarking for post-quantum cryptography. Probe TLS endpoints, check ML-KEM implementations for the kind of bug that leaked wolfSSL keys, test for timing leaks, and benchmark handshake costs.
 
 ## Install
 
@@ -27,7 +27,7 @@ Runs 8 tests against each target:
 ```
 pqc-bench probe — lab (MemoryBIO)
 
-  ✅ group_negotiation         6/8 groups negotiated successfully
+  ✅ group_negotiation         8/8 groups negotiated successfully
   ✅ hrr                       Server accepted X25519 without HRR (openssl#34325)
   ✅ split_clienthello         Split + padded ClientHello completed
   ✅ modulus_check             Server correctly rejected invalid ML-KEM key
@@ -55,6 +55,35 @@ Each test targets a specific way PQC migration silently fails:
 | TLS 1.2 fallback | Endpoint still accepts TLS 1.2 (structural path to classical key exchange) |
 
 Output: terminal summary, HTML report (`--html`), CycloneDX-compatible JSON (`--json`) for integration with CBOM tools.
+
+### Check that ML-KEM really compares the whole ciphertext
+
+ML-KEM decapsulation must re-encrypt what it decrypts and compare the result, byte for byte, with the ciphertext it received. If any byte differs it must return a decoy key. Some code compares too few bytes: wolfSSL's AVX2 and NEON paths did, and for a reused key that let an attacker recover the private key. FIPS validation and constant-time analysis don't catch it, so the only test is to modify ciphertexts and see what comes back, on the build and CPU you actually deploy.
+
+```bash
+pqc-bench assure lab                         # prove the tool works first (~30s)
+pqc-bench assure decaps                      # test the OpenSSL on this machine
+pqc-bench assure decaps --custom my_lib.py   # test your own library
+pqc-bench assure client --listen 127.0.0.1:4433   # test a TLS client, no source needed
+```
+
+```
+$ pqc-bench assure decaps
+✅ PASS   OpenSSL ML-KEM-768 (via pyca/cryptography)
+         Every modified ciphertext was rejected. (1088 of 1088 ciphertext bytes tested)
+✅ PASS   OpenSSL ML-KEM-1024 (via pyca/cryptography)
+         Every modified ciphertext was rejected. (1568 of 1568 ciphertext bytes tested)
+```
+
+And what a broken implementation looks like (this one is broken on purpose, in `assure lab`):
+
+```
+✅ CAUGHT ML-KEM-768 reference with comparison skipping bytes 1056-1087  (broken on purpose)
+         Decapsulation accepted a modified ciphertext. At least 32 bytes (2.9% of the ciphertext)
+         are not covered by the comparison: bytes 1056-1087.
+```
+
+`assure client` is the black-box version: pqc-bench acts as the TLS server and sends your client a ciphertext modified so that it still decrypts to the same message. A correct client notices and the handshake fails; a client that skips the byte finishes the handshake. See the [assure guide](docs/assure-guide.md).
 
 ### Test for timing leaks
 
@@ -127,20 +156,25 @@ A working example is in [examples/test_my_library.py](examples/test_my_library.p
 `probe` refuses to connect to any target not in an explicit scope file. For in-process testing (`--lab`), no scope file is needed. For real endpoints:
 
 ```yaml
-# scope.yaml
+# scope.yaml: the hosts you own and are authorised to test
+version: 1
 allow:
-  - "myserver.example.com:443"
-  - "10.0.0.0/8"
+  - myserver.example.com   # an exact hostname
+  - 192.0.2.10             # an exact IP address
+  - 10.0.0.0/8             # or a whole network
 ```
 
 ```bash
 pqc-bench probe myserver.example.com:443 --scope scope.yaml
 ```
 
+`assure client --listen` is gated the same way: on a non-loopback address it needs `--scope`, and only client addresses in the file are served.
+
 This is the line between a security tool and an attack tool.
 
 ## Documentation
 
+- [Assure guide](docs/assure-guide.md) — how the ciphertext-modification test works, how to read it, limitations
 - [Timing guide](docs/timing-guide.md) — 12 tests, methodology, how to read results
 - [TLS guide](docs/tls-guide.md) — 9 configurations, byte counts, scale projections
 - [Design decisions](docs/decisions.md) — why the tool is built the way it is
@@ -153,6 +187,7 @@ This is the line between a security tool and an attack tool.
 src/pqc_bench/
     engine/     Adversarial TLS 1.3 protocol engine (byte-level handshake construction)
     probe/      Endpoint capability and conformance testing
+    assure/     ML-KEM decapsulation correctness: modified-ciphertext sweeps
     timing/     Timing side-channel harness
     tls/        TLS handshake benchmarks
     mlkem/      ML-KEM reference implementation (FIPS 203, educational)

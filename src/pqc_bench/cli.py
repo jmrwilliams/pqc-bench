@@ -553,3 +553,10 @@ def report(html_path: str | None, json_path: str | None,
             encoding="utf-8",
         )
         click.echo(f"JSON report: {json_path}")
+
+
+# ---- assure ---------------------------------------------------------------
+
+from pqc_bench.assure.cli import assure as _assure_group  # noqa: E402
+
+main.add_command(_assure_group, name="assure")
