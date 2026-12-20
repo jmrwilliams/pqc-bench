@@ -162,8 +162,8 @@ class X25519KeyPair:
 def compute_hybrid_shared_secret(
     mlkem_ss: bytes, x25519_ss: bytes,
 ) -> bytes:
-    """SHA-256(mlkem_ss || x25519_ss) per RFC 10024."""
-    return hashlib.sha256(mlkem_ss + x25519_ss).digest()
+    """mlkem_ss || x25519_ss per RFC 10024 §4."""
+    return mlkem_ss + x25519_ss
 
 
 # ---------------------------------------------------------------------------

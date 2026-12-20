@@ -55,11 +55,11 @@ Running TLS 1.3 handshake benchmark (5000 handshakes per config)...
 
   Configuration                        p50       p95     C→S     S→C   Total
   --------------------------------------------------------------------------
-  X25519 + ECDSA                     0.3ms     0.3ms    354B  3,364B  3,718B
-  X25519MLKEM768 + ECDSA             0.4ms     0.4ms  1,470B  3,397B  4,867B
-  X25519MLKEM768 + ML-DSA-65         1.0ms     1.1ms  1,470B 13,803B 15,273B ⚠
+  X25519 + ECDSA                     0.9ms     2.0ms    315B  1,062B  1,377B
+  X25519MLKEM768 + ECDSA             1.2ms     2.4ms  1,491B  2,150B  3,641B
+  X25519MLKEM768 + ML-DSA-65         4.6ms    10.2ms  1,491B 15,656B 17,147B ⚠
 
-  ⚠ X25519MLKEM768 + ML-DSA-65: server sends 13,803 bytes, which exceeds the
+  ⚠ X25519MLKEM768 + ML-DSA-65: server sends 15,656 bytes, which exceeds the
     TCP initial congestion window (14,480 bytes). This adds an extra round trip.
 
 HTML report: report.html

@@ -439,7 +439,21 @@ class Handshake:
         c_key, c_iv = derive_traffic_keys(c_hs)
         cl_data = self._recv()
         c2s += len(cl_data)
-        _, enc_pl, _ = parse_record(cl_data)
+        # Skip CCS records (OpenSSL sends one for middlebox compatibility)
+        remaining = cl_data
+        enc_pl = None
+        while remaining:
+            ct, payload, remaining = parse_record(remaining)
+            if ct == ContentType.CHANGE_CIPHER_SPEC:
+                continue
+            if ct == ContentType.APPLICATION_DATA:
+                enc_pl = payload
+                break
+        if enc_pl is None:
+            return HandshakeResult(
+                success=False, error='No encrypted client Finished received',
+                client_to_server_bytes=c2s, server_to_client_bytes=s2c,
+            )
         _, pt = decrypt_record(enc_pl, c_key, c_iv, 0)
         _, fin_pl, _ = parse_handshake(pt)
 
