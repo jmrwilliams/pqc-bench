@@ -162,4 +162,4 @@ The project also includes readable Python implementations of ML-KEM (FIPS 203), 
 
 ## License
 
-MIT
+Apache-2.0

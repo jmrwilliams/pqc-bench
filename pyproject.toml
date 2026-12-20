@@ -3,7 +3,7 @@ name = "pqc-bench"
 version = "0.1.0"
 description = "Educational PQC implementation test harness and side-channel analysis toolkit"
 readme = "README.md"
-license = "MIT"
+license = "Apache-2.0"
 requires-python = ">=3.15"
 authors = [{name = "James Williams"}]
 keywords = ["post-quantum", "cryptography", "benchmark", "pqc", "ml-kem", "ml-dsa", "tls", "timing"]
