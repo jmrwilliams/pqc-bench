@@ -14,6 +14,9 @@ None for none).  Tests that need a particular group take ``supported``, the
 groups the sweep found; when a test's group isn't supported it is reported
 as skipped rather than as a pass or a fail.  ``supported=None`` (lab mode)
 means "assume everything".
+
+Every result carries ``evidence``: what was sent and what the server did,
+so a reader can check the verdict instead of taking it on trust.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from pathlib import Path
 from typing import Callable
 
 from pqc_bench.engine.extensions import OPENSSL_GROUP_NAMES
-from pqc_bench.engine.handshake import Handshake, HandshakeResult
+from pqc_bench.engine.handshake import Handshake, HandshakeResult, alert_text
 from pqc_bench.probe import ALL_GROUPS, ProbeTestResult
 from pqc_bench.tls.certs import CertChain
 
@@ -52,17 +55,28 @@ def _handshake(connect: Callable, group: str, **kwargs) -> HandshakeResult:
         transport.close()
 
 
-def _still_serving(connect: Callable, group: str) -> bool:
+def said(r: HandshakeResult) -> str:
+    """What the server did, in words."""
+    if r.server_response:
+        return r.server_response
+    return f'handshake failed: {r.error}' if r.error else 'no response recorded'
+
+
+def _still_serving(connect: Callable, group: str) -> tuple[bool, str]:
     """After a malformed handshake, does the server still complete a valid one?
 
     A failed handshake only shows the server *rejected* the bad input if the
     server is still there.  A server that crashed, or a proxy in front of a
     dead backend that accepts TCP and closes, looks exactly like a rejection.
+    Returns (still serving, evidence line).
     """
     try:
-        return _handshake(connect, group, groups=[group]).success
-    except Exception:
-        return False
+        r = _handshake(connect, group, groups=[group])
+    except Exception as e:
+        return False, f'then:   valid {group} handshake could not connect ({e})'
+    if r.success:
+        return True, f'then:   valid {group} handshake completed (server still serving)'
+    return False, f'then:   valid {group} handshake failed too: {said(r)}'
 
 
 _NOT_SERVING = (
@@ -88,7 +102,7 @@ def _skipped(name: str, why: str) -> ProbeTestResult:
 
 def _errored(name: str, e: Exception) -> ProbeTestResult:
     return ProbeTestResult(
-        test_name=name, passed=False, detail=str(e),
+        test_name=name, passed=False, detail=f'Test error: {e}',
         negotiated_group=None, server_sigalg=None,
         client_to_server_bytes=0, server_to_client_bytes=0,
         error=str(e),
@@ -107,18 +121,38 @@ def test_group_negotiation_sweep(
     supported: list[str] = []
     unsupported: list[str] = []
     connect_errors: list[str] = []
+    refusals: dict[str, str] = {}
 
-    for group in ALL_GROUPS:
+    for i, group in enumerate(ALL_GROUPS):
         try:
             result = _handshake(connect, group, groups=[group])
         except OSError as e:          # could not even open the connection
             unsupported.append(group)
             connect_errors.append(str(e))
+            refusals[group] = f'could not connect ({e})'
+            # Two failed connects in a row at the start: the target is down.
+            # Don't make the user wait out a timeout for every group.
+            if i == 1 and len(connect_errors) == 2:
+                for rest in ALL_GROUPS[2:]:
+                    unsupported.append(rest)
+                    connect_errors.append(str(e))
+                    refusals[rest] = 'not tried (target unreachable)'
+                break
             continue
-        except Exception:
+        except Exception as e:
             unsupported.append(group)
+            refusals[group] = f'test error ({e})'
             continue
-        (supported if result.success else unsupported).append(group)
+        if result.success:
+            supported.append(group)
+        else:
+            unsupported.append(group)
+            refusals[group] = said(result)
+
+    evidence = [f'sent:     one ClientHello per group, offering only that group']
+    evidence.append('accepted: ' + (', '.join(supported) or 'none'))
+    for group, why in refusals.items():
+        evidence.append(f'refused:  {group}: {why}')
 
     return ProbeTestResult(
         test_name='group_negotiation',
@@ -133,7 +167,9 @@ def test_group_negotiation_sweep(
             'supported_groups': supported,
             'unsupported_groups': unsupported,
             'connect_errors': connect_errors,
+            'refusals': refusals,
         },
+        evidence=evidence,
     )
 
 
@@ -155,10 +191,10 @@ def test_hrr(
     """
     if supported is not None and 'X25519MLKEM768' not in supported:
         return _skipped('hrr', 'server does not negotiate X25519MLKEM768')
+    sent = 'sent:   groups [X25519MLKEM768, X25519], key share for X25519 only'
     try:
         # In lab mode the server is configured to prefer the hybrid.
-        transport_groups = 'X25519MLKEM768:X25519'
-        transport = connect(transport_groups)
+        transport = connect('X25519MLKEM768:X25519')
         try:
             result = Handshake(
                 transport=transport, role='client',
@@ -168,6 +204,7 @@ def test_hrr(
             ).execute()
         finally:
             transport.close()
+        evidence = [sent, f'server: {said(result)}']
 
         if result.negotiated_group and result.negotiated_group.startswith('HRR:'):
             return ProbeTestResult(
@@ -183,6 +220,7 @@ def test_hrr(
                 server_to_client_bytes=result.server_to_client_bytes,
                 error=None,
                 metadata={'hrr_detected': True},
+                evidence=evidence,
             )
         if result.success:
             # The server supports the hybrid but settled for classical
@@ -201,16 +239,18 @@ def test_hrr(
                 server_to_client_bytes=result.server_to_client_bytes,
                 error=None,
                 metadata={'hrr_detected': False},
+                evidence=evidence,
             )
         return ProbeTestResult(
             test_name='hrr',
             passed=False,
-            detail=f'Handshake failed: {result.error}',
+            detail='Handshake failed',
             negotiated_group=None,
             server_sigalg=None,
             client_to_server_bytes=result.client_to_server_bytes,
             server_to_client_bytes=result.server_to_client_bytes,
             error=result.error,
+            evidence=evidence,
         )
     except Exception as e:
         return _errored('hrr', e)
@@ -240,13 +280,18 @@ def test_split_clienthello(
             detail=(
                 'Split + padded ClientHello completed'
                 if result.success
-                else f'Failed: {result.error}'
+                else 'Split + padded ClientHello failed'
             ),
             negotiated_group=result.negotiated_group,
             server_sigalg=result.server_sigalg,
             client_to_server_bytes=result.client_to_server_bytes,
             server_to_client_bytes=result.server_to_client_bytes,
             error=None if result.success else result.error,
+            evidence=[
+                f'sent:   {group} ClientHello, {result.client_to_server_bytes:,d} bytes '
+                f'with 512 bytes of padding, in two writes (100 bytes, then the rest)',
+                f'server: {said(result)}',
+            ],
         )
     except Exception as e:
         return _errored('split_clienthello', e)
@@ -289,26 +334,51 @@ def test_modulus_check(
             connect, group, groups=[group],
             mutators={'key_share': _with_invalid_ek(group, invalid_ek)},
         )
+        evidence = [
+            f'sent:   {group} key share whose ML-KEM-768 key has coefficient 0 '
+            f'set to 3329 (q; valid range is 0-3328)',
+            f'server: {said(result)}',
+        ]
 
         rejected = not result.success
-        if rejected and not _still_serving(connect, group):
-            return ProbeTestResult(
-                test_name='modulus_check', passed=False,
-                detail=f'Inconclusive: invalid ML-KEM key failed, but {_NOT_SERVING}',
-                negotiated_group=None, server_sigalg=None,
-                client_to_server_bytes=result.client_to_server_bytes,
-                server_to_client_bytes=result.server_to_client_bytes,
-                error=result.error,
-                metadata={'server_rejected': None, 'group': group, 'server_error': result.error},
-            )
+        if rejected:
+            serving, then = _still_serving(connect, group)
+            evidence.append(then)
+            if not serving and result.server_alert is not None:
+                # It answered with an alert, so a TLS stack really rejected
+                # the key; that it then stopped serving is a separate issue.
+                return ProbeTestResult(
+                    test_name='modulus_check', passed=None,
+                    detail=(f'Server rejected invalid ML-KEM key '
+                            f'({alert_text(result.server_alert)}), then stopped '
+                            f'completing valid handshakes'),
+                    negotiated_group=None, server_sigalg=None,
+                    client_to_server_bytes=result.client_to_server_bytes,
+                    server_to_client_bytes=result.server_to_client_bytes,
+                    error=result.error,
+                    metadata={'server_rejected': True, 'still_serving': False,
+                              'group': group, 'server_response': said(result)},
+                    evidence=evidence,
+                )
+            if not serving:
+                return ProbeTestResult(
+                    test_name='modulus_check', passed=False,
+                    detail=f'Inconclusive: invalid ML-KEM key failed, but {_NOT_SERVING}',
+                    negotiated_group=None, server_sigalg=None,
+                    client_to_server_bytes=result.client_to_server_bytes,
+                    server_to_client_bytes=result.server_to_client_bytes,
+                    error=result.error,
+                    metadata={'server_rejected': None, 'group': group,
+                              'server_response': said(result)},
+                    evidence=evidence,
+                )
         return ProbeTestResult(
             test_name='modulus_check',
             passed=rejected,
             detail=(
-                'Server correctly rejected invalid ML-KEM key '
-                '(coefficient >= q)'
+                'Server rejected invalid ML-KEM key (coefficient >= q)'
                 if rejected
-                else 'Server accepted invalid ML-KEM key (unexpected)'
+                else 'Server accepted invalid ML-KEM key'
             ),
             negotiated_group=result.negotiated_group,
             server_sigalg=result.server_sigalg,
@@ -316,7 +386,8 @@ def test_modulus_check(
             server_to_client_bytes=result.server_to_client_bytes,
             error=None,
             metadata={'server_rejected': rejected, 'group': group,
-                      'server_error': result.error},
+                      'server_response': said(result)},
+            evidence=evidence,
         )
     except Exception as e:
         return _errored('modulus_check', e)
@@ -341,33 +412,47 @@ def test_wrong_length(
         parts: list[str] = []
         metadata: dict = {}
         results: list[bool] = []
-
+        evidence: list[str] = []
         inconclusive = False
+        stopped = False      # rejected with an alert, then stopped serving
 
-        def subtest(label: str, key: str, group: str, mutate) -> None:
-            nonlocal inconclusive
+        def subtest(label: str, key: str, group: str, what: str, mutate) -> None:
+            nonlocal inconclusive, stopped
             r = _handshake(connect, group, groups=[group],
                            mutators={'key_share': mutate})
-            if not r.success and not _still_serving(connect, group):
-                inconclusive = True
-                metadata[key] = None
-                parts.append(f'{label}: inconclusive')
-                return
+            evidence.append(f'sent:   {what}')
+            evidence.append(f'server: {said(r)}')
+            if not r.success:
+                serving, then = _still_serving(connect, group)
+                evidence.append(then)
+                if not serving and r.server_alert is None:
+                    inconclusive = True
+                    metadata[key] = None
+                    parts.append(f'{label}: inconclusive')
+                    return
+                if not serving:
+                    stopped = True
             metadata[key] = not r.success
             results.append(not r.success)
             parts.append(f'{label}: {"rejected" if not r.success else "accepted"}')
 
         if hybrid is not None:
-            subtest('Truncated', 'truncated_rejected', hybrid, lambda ks: ks[:10])
+            subtest('Truncated', 'truncated_rejected', hybrid,
+                    f'{hybrid} key share cut to its first 10 bytes', lambda ks: ks[:10])
         if x25519 is not None:
-            subtest('All-zero', 'allzero_rejected', 'X25519', lambda ks: b'\x00' * 32)
+            subtest('All-zero', 'allzero_rejected', 'X25519',
+                    'X25519 key share of 32 zero bytes (a low-order point)',
+                    lambda ks: b'\x00' * 32)
 
         detail = ', '.join(parts)
         if inconclusive:
             detail += f' ({_NOT_SERVING})'
+        elif stopped:
+            detail += ' (then the server stopped completing valid handshakes)'
+        all_rejected = bool(results) and all(results) and not inconclusive
         return ProbeTestResult(
             test_name='wrong_length',
-            passed=bool(results) and all(results) and not inconclusive,
+            passed=(None if stopped else True) if all_rejected else False,
             detail=detail,
             negotiated_group=None,
             server_sigalg=None,
@@ -375,6 +460,7 @@ def test_wrong_length(
             server_to_client_bytes=0,
             error=None,
             metadata=metadata,
+            evidence=evidence,
         )
     except Exception as e:
         return _errored('wrong_length', e)
@@ -385,12 +471,14 @@ def test_wrong_length(
 # ---------------------------------------------------------------------------
 
 def test_p256_ca_detection(chain: CertChain | bytes) -> ProbeTestResult:
-    """Detect P-256 keys in a certificate chain (a CertChain or PEM bytes)."""
+    """Detect P-256 CA keys in a certificate chain (a CertChain or PEM bytes)."""
     try:
         from cryptography import x509
-        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
-        p256_certs: list[str] = []
+        p256_certs: list[str] = []      # CA certificates with a P-256 key
+        p256_leaf: list[str] = []       # end-entity certificates with one
+        evidence: list[str] = []
         pem = chain if isinstance(chain, bytes) else chain.chain_pem
         begin = b'-----BEGIN CERTIFICATE-----'
         end_marker = b'-----END CERTIFICATE-----'
@@ -400,30 +488,48 @@ def test_p256_ca_detection(chain: CertChain | bytes) -> ProbeTestResult:
             stop = pem.index(end_marker, start) + len(end_marker)
             cert = x509.load_pem_x509_certificate(pem[start:stop])
             pub = cert.public_key()
-            if (
-                isinstance(pub, ec.EllipticCurvePublicKey)
-                and isinstance(pub.curve, ec.SECP256R1)
-            ):
-                subject = cert.subject.rfc4514_string()
-                p256_certs.append(f'cert[{cert_index}] ({subject})')
+            # Only CA keys are affected by the distrust; a CA is a
+            # certificate whose BasicConstraints says so.
+            try:
+                is_ca = cert.extensions.get_extension_for_class(
+                    x509.BasicConstraints).value.ca
+            except x509.ExtensionNotFound:
+                is_ca = False
+            if isinstance(pub, ec.EllipticCurvePublicKey):
+                key = {'secp256r1': 'P-256', 'secp384r1': 'P-384',
+                       'secp521r1': 'P-521'}.get(pub.curve.name, pub.curve.name)
+            elif isinstance(pub, rsa.RSAPublicKey):
+                key = f'RSA-{pub.key_size}'
+            else:
+                key = type(pub).__name__.replace('PublicKey', '').replace('_', '')
+            subject = cert.subject.rfc4514_string()
+            role = 'CA  ' if is_ca else 'leaf'
+            evidence.append(f'cert[{cert_index}] {role} {key:8s} {subject}')
+            if key == 'P-256':
+                (p256_certs if is_ca else p256_leaf).append(
+                    f'cert[{cert_index}] ({subject})')
             pem = pem[stop:]
             cert_index += 1
+        if not evidence:
+            evidence.append('no certificates received')
 
-        has_p256 = len(p256_certs) > 0
+        if p256_certs:
+            detail = f'P-256 CA key in {len(p256_certs)} certificate(s)'
+        else:
+            detail = 'No P-256 CA keys in the chain the server sent'
+        if p256_leaf:
+            detail += '; leaf key is P-256 (not affected)'
         return ProbeTestResult(
             test_name='p256_ca_detection',
-            passed=None,  # Detection / flag, not pass/fail
-            detail=(
-                f'P-256 keys detected in {len(p256_certs)} certificate(s)'
-                if has_p256
-                else 'No P-256 CA keys detected'
-            ),
+            passed=None if p256_certs else True,   # a P-256 CA is flagged
+            detail=detail,
             negotiated_group=None,
             server_sigalg=None,
             client_to_server_bytes=0,
             server_to_client_bytes=0,
             error=None,
-            metadata={'p256_certs': p256_certs},
+            metadata={'p256_certs': p256_certs, 'p256_leaf': p256_leaf},
+            evidence=evidence,
         )
     except Exception as e:
         return _errored('p256_ca_detection', e)
@@ -456,13 +562,18 @@ def test_flight_size(
         if s2c > quic_budget:
             thresholds.append('QUIC 3x amplification')
 
-        detail = f'S\u2192C: {s2c:,d} bytes, C\u2192S: {c2s:,d} bytes'
-        if supported is not None:
-            detail += f' ({group})'
+        detail = f'S->C: {s2c:,d} bytes, C->S: {c2s:,d} bytes'
         if thresholds:
-            detail += f' \u2014 exceeds {", ".join(thresholds)}'
+            detail += f'; exceeds {", ".join(thresholds)}'
         if not result.success:
-            detail = f'Handshake failed ({result.error}); {detail}'
+            detail = f'Handshake failed; {detail}'
+
+        evidence = [
+            f'sent:   {group} ClientHello and Finished, {c2s:,d} bytes',
+            f'server: {said(result)}',
+            f'server: first flight {s2c:,d} bytes '
+            f'(TCP initial window {INITIAL_CWND_BYTES:,d}; QUIC 3x budget {quic_budget:,d})',
+        ]
 
         return ProbeTestResult(
             test_name='flight_size',
@@ -482,6 +593,7 @@ def test_flight_size(
                 'exceeds_cwnd': s2c > INITIAL_CWND_BYTES,
                 'exceeds_quic_3x': s2c > quic_budget,
             },
+            evidence=evidence,
         )
     except Exception as e:
         return _errored('flight_size', e)
@@ -553,6 +665,11 @@ def test_tls12_fallback(chain: CertChain) -> ProbeTestResult:
                 break
 
         success = client_done and server_done
+        evidence = ['sent:   ClientHello offering TLS 1.2 only (lab server is TLS 1.2-only)']
+        if success:
+            evidence.append(f'server: completed TLS 1.2 handshake ({client.cipher()[0]})')
+        else:
+            evidence.append('server: handshake did not complete')
         # Same reading as a live target: accepting TLS 1.2 is flagged.
         return ProbeTestResult(
             test_name='tls12_fallback',
@@ -568,6 +685,7 @@ def test_tls12_fallback(chain: CertChain) -> ProbeTestResult:
             server_to_client_bytes=0,
             error=None if success else 'Handshake incomplete',
             metadata={'tls_version': '1.2', 'tls12_accepted': success},
+            evidence=evidence,
         )
     except Exception as e:
         return _errored('tls12_fallback', e)

@@ -142,6 +142,32 @@ class HandshakeResult:
     #   CLIENT_ALERT          it sent a plaintext alert (an active abort)
     #   None                  it sent nothing (closed, reset or timed out)
     client_key: str | None = None
+    # Client role only: what the server did, in plain words, e.g.
+    # "alert 47 illegal_parameter", "closed the connection without
+    # responding", "HelloRetryRequest for X25519MLKEM768",
+    # "completed the handshake".  server_alert is the alert code, if any.
+    server_response: str | None = None
+    server_alert: int | None = None
+
+
+ALERT_NAMES = {
+    0: 'close_notify', 10: 'unexpected_message', 20: 'bad_record_mac',
+    22: 'record_overflow', 40: 'handshake_failure', 42: 'bad_certificate',
+    43: 'unsupported_certificate', 44: 'certificate_revoked',
+    45: 'certificate_expired', 46: 'certificate_unknown',
+    47: 'illegal_parameter', 48: 'unknown_ca', 49: 'access_denied',
+    50: 'decode_error', 51: 'decrypt_error', 70: 'protocol_version',
+    71: 'insufficient_security', 80: 'internal_error',
+    86: 'inappropriate_fallback', 90: 'user_canceled',
+    109: 'missing_extension', 110: 'unsupported_extension',
+    112: 'unrecognized_name', 116: 'certificate_required',
+    120: 'no_application_protocol',
+}
+
+
+def alert_text(code: int) -> str:
+    """'alert 47 illegal_parameter'."""
+    return f'alert {code} {ALERT_NAMES.get(code, "unknown")}'
 
 
 CLIENT_KEY_EXPECTED = "expected"
@@ -346,13 +372,18 @@ class Handshake:
                 enc_payloads.append(payload)
         if sh_parsed is None:
             if server_alert is not None:
-                error = f'Server sent alert {server_alert}'
+                response = alert_text(server_alert)
             elif not resp:
-                error = 'Server closed the connection without responding'
+                response = {
+                    'timeout': 'did not respond before the timeout',
+                    'reset': 'reset the connection',
+                }.get(getattr(self.transport, 'last_end', None),
+                      'closed the connection without responding')
             else:
-                error = 'No ServerHello received'
+                response = 'sent something other than a ServerHello'
             return HandshakeResult(
-                success=False, error=error,
+                success=False, error=f'Server {response}',
+                server_response=response, server_alert=server_alert,
                 client_to_server_bytes=c2s, server_to_client_bytes=s2c,
             )
 
@@ -372,6 +403,7 @@ class Handshake:
                 success=True,
                 negotiated_group=f'HRR:{requested_group}',
                 server_sigalg=None,
+                server_response=f'HelloRetryRequest for {requested_group}',
                 client_to_server_bytes=c2s,
                 server_to_client_bytes=s2c,
             )
@@ -439,11 +471,14 @@ class Handshake:
         # (n) Decrypt server encrypted records
         seq = 0
         sigalg_id = None
+        late_alert = None   # an alert the server sent after its ServerHello
         srv_fin = hash_before_fin = None
 
         for ep in enc_payloads:
             inner_ct, pt = decrypt_server(ep, seq)
             seq += 1
+            if inner_ct == ContentType.ALERT and len(pt) >= 2:
+                late_alert = pt[1]
             if inner_ct != ContentType.HANDSHAKE:
                 continue
             hs_rem = pt
@@ -461,7 +496,7 @@ class Handshake:
         # flight (ML-DSA certificates) can exceed the TCP initial window and
         # arrive a round trip later, in more than one piece.
         for _ in range(8):
-            if srv_fin is not None:
+            if srv_fin is not None or late_alert is not None:
                 break
             extra = self._recv()
             if not extra:
@@ -469,10 +504,14 @@ class Handshake:
             s2c += len(extra)
             more, pending = _split_records(pending + extra)
             for ct, payload in more:
+                if ct == ContentType.ALERT and len(payload) >= 2:
+                    late_alert = payload[1]
                 if ct != ContentType.APPLICATION_DATA:
                     continue
                 inner_ct, pt = decrypt_server(payload, seq)
                 seq += 1
+                if inner_ct == ContentType.ALERT and len(pt) >= 2:
+                    late_alert = pt[1]
                 if inner_ct != ContentType.HANDSHAKE:
                     continue
                 hr = pt
@@ -491,8 +530,20 @@ class Handshake:
         sfk = derive_finished_key(s_hs)
         expected = compute_finished_verify(sfk, hash_before_fin)
         if srv_fin != expected:
+            if srv_fin is None and late_alert is not None:
+                response = alert_text(late_alert) + ' after its ServerHello'
+            elif srv_fin is None:
+                response = {
+                    'timeout': 'stopped sending before its Finished (timeout)',
+                    'reset': 'reset the connection after its ServerHello',
+                }.get(getattr(self.transport, 'last_end', None),
+                      'closed the connection after its ServerHello')
+            else:
+                response = 'sent a Finished that does not verify'
             return HandshakeResult(
-                success=False, error='Server Finished verification failed',
+                success=False, error=f'Server {response}',
+                negotiated_group=neg_group, server_response=response,
+                server_alert=late_alert,
                 client_to_server_bytes=c2s, server_to_client_bytes=s2c,
             )
 
@@ -513,6 +564,7 @@ class Handshake:
         return HandshakeResult(
             success=True, negotiated_group=neg_group,
             server_sigalg=srv_sigalg,
+            server_response=f'completed the handshake ({neg_group}, {srv_sigalg})',
             client_to_server_bytes=c2s, server_to_client_bytes=s2c,
         )
 
@@ -667,7 +719,10 @@ class Handshake:
             # rejection would look like a silent dropout.  So send EE alone
             # and give the client a moment to object before sending the rest.
             s2c += self.transport.send(records[0])
-            early = self.transport.poll(0.05)
+            # The wait ends as soon as the client answers; 250 ms leaves room
+            # for slow clients (a pure-Python ML-KEM takes ~50-100 ms to
+            # decapsulate on a cold start).
+            early = self.transport.poll(0.25)
             records = records[1:]
         if not early:
             s2c += self.transport.send(b''.join(records))

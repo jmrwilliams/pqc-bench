@@ -103,11 +103,13 @@ def run_probe(
         results.append(test_p256_ca_detection(connect.fetch_chain_pem()))
     except Exception as e:  # noqa: BLE001 - report, don't abort the probe
         results.append(ProbeTestResult(
-            test_name='p256_ca_detection', passed=None,
-            detail=f'Could not fetch the certificate chain: {e}',
+            test_name='p256_ca_detection', passed=False,
+            detail='Could not fetch the certificate chain',
             negotiated_group=None, server_sigalg=None,
             client_to_server_bytes=0, server_to_client_bytes=0,
-            error=str(e), metadata={'skipped': True},
+            error=str(e),
+            evidence=['sent:   ClientHello via Python ssl / OpenSSL, to read the chain',
+                      f'server: {e}'],
         ))
     results.append(test_flight_size(connect, supported=supported))
     results.append(connect.tls12_result())

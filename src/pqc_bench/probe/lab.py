@@ -67,6 +67,10 @@ def _make_pump(ssl_obj: ssl.SSLObject):
             ssl_obj.do_handshake()
         except ssl.SSLWantReadError:
             pass
+        except ssl.SSLError:
+            # The server rejected something.  Like a real server it has
+            # written an alert; let the client read it from the BIO.
+            pass
     return pump
 
 

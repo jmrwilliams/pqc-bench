@@ -33,6 +33,9 @@ class ProbeTestResult:
     server_to_client_bytes: int
     error: str | None
     metadata: dict = field(default_factory=dict)
+    # What was sent and what the server did, one "label: text" line each,
+    # e.g. "server: alert 47 illegal_parameter".  Shown under the verdict.
+    evidence: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -43,6 +46,6 @@ class ProbeResult:
     test_results: list[ProbeTestResult]
     lab_mode: bool
     capability_statement: str = (
-        'This is a capability statement \u2014 the server can negotiate '
+        'This is a capability statement: the server can negotiate '
         'these configurations, not that it always will.'
     )

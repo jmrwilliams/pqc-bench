@@ -69,8 +69,9 @@ def test_lab_runs_all_tests():
     for test_name in expected_tests:
         assert test_name in result.output, f"Missing test: {test_name}"
 
-    # Pass/fail/flag icons should be present
-    assert any(icon in result.output for icon in ['\u2705', '\u274c', '\u26a0\ufe0f'])
+    # Plain status words, no emoji.
+    assert 'PASS  group_negotiation' in result.output
+    assert not any(ord(c) > 0x2000 for c in result.output), 'non-ASCII symbol in output'
 
 
 # ---------------------------------------------------------------------------
@@ -203,8 +204,19 @@ def test_p256_ca_detection_ignores_mldsa_chain():
     chain = mldsa65_chain()
     result = probe_tests.test_p256_ca_detection(chain)
 
-    assert result.passed is None
+    assert result.passed is True            # nothing to flag
     assert len(result.metadata.get('p256_certs', [])) == 0
+
+
+def test_p256_leaf_alone_is_not_flagged():
+    """A P-256 leaf under a non-P-256 CA isn't affected by the CA distrust."""
+    chain = ecdsa_chain()
+    leaf_only = chain.leaf_cert_pem          # leaf has no BasicConstraints CA
+    result = probe_tests.test_p256_ca_detection(leaf_only)
+    assert result.passed is True
+    assert result.metadata['p256_certs'] == []
+    assert len(result.metadata['p256_leaf']) == 1
+    assert 'leaf key is P-256' in result.detail
 
 
 # ---------------------------------------------------------------------------
@@ -409,14 +421,20 @@ class _LiveServer:
 
     def _serve(self):
         self.sock.settimeout(0.2)
+        prev = None
         while not self.stop:
             try:
                 conn, _ = self.sock.accept()
             except OSError:
                 continue
-            threading.Thread(target=self._one, args=(conn,), daemon=True).start()
+            prev = threading.Thread(target=self._one, args=(conn, prev), daemon=True)
+            prev.start()
 
-    def _one(self, conn):
+    def _one(self, conn, prev):
+        # The probe connects one at a time; finishing the previous handler
+        # first makes "dead after an error" deterministic for the next one.
+        if prev is not None:
+            prev.join(6)
         conn.settimeout(5)
         if self.dead:
             conn.close()
@@ -464,7 +482,9 @@ def test_live_probe_full_server(live_server):
     assert r['flight_size'].passed is True
     assert r['flight_size'].server_to_client_bytes > 1000
     # The chain came from the server over the wire: our ECDSA test CA + leaf.
-    assert len(r['p256_ca_detection'].metadata['p256_certs']) == 2
+    assert len(r['p256_ca_detection'].metadata['p256_certs']) == 1
+    assert len(r['p256_ca_detection'].metadata['p256_leaf']) == 1
+    assert r['p256_ca_detection'].passed is None
     # TLS 1.3-only server: 1.2 refused is a pass.
     assert r['tls12_fallback'].passed is True
     # OpenSSL 3.5 takes the X25519 share without HRR: flagged as a downgrade.
@@ -497,7 +517,7 @@ def test_live_probe_terminal_output_shows_skips(live_server):
     from pqc_bench.probe.output import format_terminal
     srv = live_server(groups='MLKEM1024')
     out = format_terminal(run_probe(f'127.0.0.1:{srv.port}', timeout=5))
-    assert '\u2796 hrr' in out
+    assert 'SKIP  hrr' in out
     assert 'skipped' in out
 
 
@@ -555,10 +575,12 @@ def test_parse_target(target, expected):
     assert parse_target(target) == expected
 
 
-def test_crashed_server_is_not_reported_as_rejecting(live_server):
-    # The first malformed handshake "kills" this server; afterwards it
-    # accepts TCP and closes, which on its own looks exactly like a rejection.
-    srv = live_server(groups='MLKEM768:X25519', dies_on_error=True)
+def test_silent_close_then_dead_is_inconclusive(live_server):
+    # A proxy in front of a dead backend: accepts TCP and closes, never
+    # sending an alert.  That looks exactly like a rejection, so the probe
+    # must not call it one.
+    srv = live_server(groups='MLKEM768:X25519')
+    srv.dead = True
     connect = LiveConnector('127.0.0.1', srv.port, None, timeout=5)
     r = probe_tests.test_modulus_check(connect, supported=['MLKEM768', 'X25519'])
     assert r.passed is False
@@ -567,3 +589,60 @@ def test_crashed_server_is_not_reported_as_rejecting(live_server):
     w = probe_tests.test_wrong_length(connect, supported=['MLKEM768', 'X25519'])
     assert w.passed is False
     assert 'inconclusive' in w.detail
+
+
+def test_alert_then_dead_is_rejected_but_flagged(live_server):
+    # The server's TLS stack rejects the key with an alert, then the process
+    # goes away (wolfSSL's example server does this).  The alert proves the
+    # rejection; stopping afterwards is flagged.
+    srv = live_server(groups='MLKEM768:X25519', dies_on_error=True)
+    connect = LiveConnector('127.0.0.1', srv.port, None, timeout=5)
+    r = probe_tests.test_modulus_check(connect, supported=['MLKEM768', 'X25519'])
+    assert r.passed is None
+    assert r.metadata['server_rejected'] is True
+    assert 'alert 47 illegal_parameter' in r.detail
+    assert 'stopped' in r.detail
+
+
+# ---------------------------------------------------------------------------
+# Evidence: every verdict shows what was sent and what the server did
+# ---------------------------------------------------------------------------
+
+def test_evidence_shows_server_alerts_in_lab():
+    """OpenSSL's rejection of the invalid key appears as a decoded alert."""
+    chain = ecdsa_chain()
+    r = probe_tests.test_modulus_check(_make_server_fn(chain), chain)
+    assert any(line.startswith('sent:') and '3329' in line for line in r.evidence)
+    server = [line for line in r.evidence if line.startswith('server:')]
+    assert server and 'alert' in server[0], r.evidence
+    assert any('still serving' in line for line in r.evidence)
+
+
+def test_evidence_lists_refused_groups(live_server):
+    srv = live_server(groups='MLKEM1024')
+    connect = LiveConnector('127.0.0.1', srv.port, None, timeout=5)
+    r = probe_tests.test_group_negotiation_sweep(connect)
+    assert 'accepted: MLKEM1024' in r.evidence
+    refused = [line for line in r.evidence if line.startswith('refused:')]
+    assert len(refused) == len(ALL_GROUPS) - 1
+    # Each refusal says how the server refused, e.g. "alert 40 handshake_failure".
+    assert all(': alert' in line or 'closed' in line or 'reset' in line for line in refused), refused
+
+
+def test_evidence_in_terminal_and_quiet(live_server):
+    from pqc_bench.probe.output import format_terminal
+    srv = live_server()
+    result = run_probe(f'127.0.0.1:{srv.port}', timeout=5)
+    full = format_terminal(result)
+    quiet = format_terminal(result, quiet=True)
+    assert 'server: ' in full and 'sent:' in full
+    assert 'server: ' not in quiet
+    assert 'PASS  modulus_check' in quiet
+
+
+def test_evidence_in_cyclonedx():
+    from pqc_bench.probe.output import to_cyclonedx_json
+    from pqc_bench.probe.runner import run_lab
+    data = json.loads(to_cyclonedx_json(run_lab()))
+    names = {p['name'] for c in data['components'] for p in c.get('properties', [])}
+    assert 'pqc-bench:test:modulus_check:evidence' in names

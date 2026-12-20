@@ -292,8 +292,10 @@ def timing(suite: str, samples: int, html_path: str | None,
               help='Timeout in seconds for each connection to a live target.')
 @click.option('--lab', is_flag=True, default=False,
               help='Run against in-process OpenSSL servers (no network).')
+@click.option('--quiet', '-q', is_flag=True, default=False,
+              help='One line per test; leave out what was sent and what the server did.')
 def probe(target: str | None, scope: str | None, html_path: str | None,
-          json_path: str | None, timeout: float, lab: bool) -> None:
+          json_path: str | None, timeout: float, lab: bool, quiet: bool) -> None:
     """Probe a TLS server's post-quantum capabilities.
 
     Runs 8 tests covering group negotiation, HRR, split ClientHello,
@@ -330,7 +332,7 @@ def probe(target: str | None, scope: str | None, html_path: str | None,
         except TargetUnreachable as e:
             raise click.ClickException(str(e))
 
-    click.echo(format_terminal(result))
+    click.echo(format_terminal(result, quiet=quiet))
 
     if html_path:
         from pathlib import Path

@@ -118,16 +118,24 @@ class LiveConnector:
             # Not a refusal of TLS 1.2: we never reached the server.
             return ProbeTestResult(
                 test_name='tls12_fallback', passed=False,
-                detail=f'Could not connect to test TLS 1.2: {e}',
+                detail='Could not connect to test TLS 1.2',
                 negotiated_group=None, server_sigalg=None,
                 client_to_server_bytes=0, server_to_client_bytes=0,
                 error=str(e), metadata={'tls12_accepted': None},
+                evidence=[f'connect: {e}'],
             )
+        cipher = None
         try:
             with sock, ctx.wrap_socket(sock, server_hostname=self.server_name) as tls:
                 accepted = tls.version() == 'TLSv1.2'
+                cipher = (tls.cipher() or (None,))[0]
         except (ssl.SSLError, OSError) as e:
             error = str(e)
+        evidence = ['sent:   ClientHello offering TLS 1.2 only (via Python ssl / OpenSSL)']
+        if accepted:
+            evidence.append(f'server: completed a TLS 1.2 handshake ({cipher})')
+        else:
+            evidence.append(f'server: refused: {error}')
         return ProbeTestResult(
             test_name='tls12_fallback',
             passed=None if accepted else True,
@@ -139,4 +147,5 @@ class LiveConnector:
             client_to_server_bytes=0, server_to_client_bytes=0,
             error=None,
             metadata={'tls12_accepted': accepted, 'tls12_error': error},
+            evidence=evidence,
         )

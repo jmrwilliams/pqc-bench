@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html as _html
 import json
 import uuid
 from datetime import datetime, timezone
@@ -43,6 +44,11 @@ def to_cyclonedx_json(result: ProbeResult) -> str:
             {'name': f'pqc-bench:test:{tr.test_name}:detail',
              'value': tr.detail},
         ]
+        if tr.evidence:
+            props.append({
+                'name': f'pqc-bench:test:{tr.test_name}:evidence',
+                'value': '\n'.join(tr.evidence),
+            })
         if tr.error:
             props.append({
                 'name': f'pqc-bench:test:{tr.test_name}:error',
@@ -106,13 +112,12 @@ def _status(tr: ProbeTestResult) -> str:
     return 'pass' if tr.passed else 'fail'
 
 
-_ICONS = {
-    'pass': '\u2705', 'fail': '\u274c', 'flag': '\u26a0\ufe0f', 'skip': '\u2796',
-}
+# Plain-text status words: readable in any terminal, log file or CI output.
+_LABELS = {'pass': 'PASS', 'fail': 'FAIL', 'flag': 'FLAG', 'skip': 'SKIP'}
 
 
-def _result_icon(tr: ProbeTestResult) -> str:
-    return _ICONS[_status(tr)]
+def _result_label(tr: ProbeTestResult) -> str:
+    return _LABELS[_status(tr)]
 
 
 def _result_class(tr: ProbeTestResult) -> str:
@@ -120,7 +125,7 @@ def _result_class(tr: ProbeTestResult) -> str:
 
 
 def _summary(result: ProbeResult) -> str:
-    counts = {k: 0 for k in _ICONS}
+    counts = {k: 0 for k in _LABELS}
     for t in result.test_results:
         counts[_status(t)] += 1
     text = f"{counts['pass']} passed, {counts['fail']} failed, {counts['flag']} flagged"
@@ -134,14 +139,15 @@ def to_html(result: ProbeResult) -> str:
     now = result.timestamp
 
     # Build result rows
+    esc = _html.escape
     rows = ''
     for tr in result.test_results:
-        icon = _result_icon(tr)
         cls = _result_class(tr)
+        evidence = ''.join(f'<div class="ev">{esc(line)}</div>' for line in tr.evidence)
         rows += (
             f'<tr class="{cls}">'
-            f'<td>{icon} {tr.test_name}</td>'
-            f'<td>{tr.detail}</td>'
+            f'<td><span class="st">{_result_label(tr)}</span> {esc(tr.test_name)}</td>'
+            f'<td>{esc(tr.detail)}{evidence}</td>'
             f'</tr>\n'
         )
 
@@ -170,7 +176,7 @@ def to_html(result: ProbeResult) -> str:
         if tr.test_name == 'p256_ca_detection' and tr.metadata.get('p256_certs'):
             certs = tr.metadata['p256_certs']
             p256_warning = (
-                '<div class="callout">\u26a0 P-256 CA keys detected: '
+                '<div class="callout">P-256 CA keys detected: '
                 + ', '.join(certs)
                 + '. These are not quantum-resistant.</div>'
             )
@@ -193,6 +199,9 @@ tr.pass td:first-child { color: #2e7d32; }
 tr.fail td:first-child { color: #c62828; }
 tr.warn td:first-child { color: #f57f17; }
 tr.skip td { color: #888; }
+.st { font-weight: 600; font-family: ui-monospace, Consolas, monospace; }
+.ev { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; color: #555;
+      white-space: pre-wrap; margin-top: 2px; }
 ul { margin: 8px 0 8px 20px; }
 li.supported { color: #2e7d32; }
 li.unsupported { color: #c62828; }
@@ -243,19 +252,30 @@ li.unsupported { color: #c62828; }
 # (c) Terminal output
 # ---------------------------------------------------------------------------
 
-def format_terminal(result: ProbeResult) -> str:
-    """Format probe results for terminal display."""
+def format_terminal(result: ProbeResult, *, quiet: bool = False) -> str:
+    """Format probe results for terminal display.
+
+    Each test gets a status word (PASS, FAIL, FLAG, SKIP), its verdict, and
+    underneath it the evidence: what was sent and what the server did.
+    ``quiet`` prints only the verdict lines.
+    """
     lines: list[str] = []
     lines.append('')
-    lines.append(f'pqc-bench probe \u2014 {result.target}')
+    lines.append(f'pqc-bench probe: {result.target}')
     lines.append(f'{result.timestamp}')
     lines.append('')
 
     for tr in result.test_results:
-        lines.append(f'  {_result_icon(tr)} {tr.test_name:25s} {tr.detail}')
+        lines.append(f'  {_result_label(tr)}  {tr.test_name:19s} {tr.detail}')
+        if not quiet:
+            for ev in tr.evidence:
+                lines.append(f'        {ev}')
+            if tr.evidence:
+                lines.append('')
 
-    lines.append('')
-    lines.append(f'  {_summary(result)} \u2014 {len(result.test_results)} tests')
+    if quiet:
+        lines.append('')
+    lines.append(f'  {_summary(result)}, {len(result.test_results)} tests')
     lines.append('')
     lines.append(f'  {result.capability_statement}')
     lines.append('')

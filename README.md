@@ -23,24 +23,54 @@ pqc-bench probe 127.0.0.1:4433                  # a server on this machine
 pqc-bench probe target:443 --scope scope.yaml   # a server you're authorised to test
 ```
 
-Runs 8 tests against each target. Here it is against Go's `crypto/tls` server with default settings:
+Runs 8 tests against each target and shows, under each verdict, what it sent and what the server did. Here it is against Go's `crypto/tls` server with default settings:
 
 ```
 $ pqc-bench probe 127.0.0.1:4441
-pqc-bench probe — 127.0.0.1:4441
+pqc-bench probe: 127.0.0.1:4441
 
-  ✅ group_negotiation         6/8 groups negotiated successfully
-  ✅ hrr                       Server sent HelloRetryRequest for X25519MLKEM768
-  ✅ split_clienthello         Split + padded ClientHello completed
-  ✅ modulus_check             Server correctly rejected invalid ML-KEM key (coefficient >= q)
-  ✅ wrong_length              Truncated: rejected, All-zero: rejected
-  ⚠️ p256_ca_detection         P-256 keys detected in 1 certificate(s)
-  ✅ flight_size               S→C: 1,750 bytes, C→S: 1,395 bytes (X25519MLKEM768)
-  ✅ tls12_fallback            TLS 1.2 refused; TLS 1.3 only
+  PASS  group_negotiation   6/8 groups negotiated successfully
+        sent:     one ClientHello per group, offering only that group
+        accepted: X25519, X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, secp256r1, secp384r1
+        refused:  MLKEM768: alert 40 handshake_failure
+        refused:  MLKEM1024: alert 40 handshake_failure
 
-  7 passed, 0 failed, 1 flagged — 8 tests
+  PASS  hrr                 Server sent HelloRetryRequest for X25519MLKEM768
+        sent:   groups [X25519MLKEM768, X25519], key share for X25519 only
+        server: HelloRetryRequest for X25519MLKEM768
 
-  This is a capability statement — the server can negotiate these configurations, not that it always will.
+  PASS  split_clienthello   Split + padded ClientHello completed
+        sent:   X25519MLKEM768 ClientHello, 1,911 bytes with 512 bytes of padding, in two writes (100 bytes, then the rest)
+        server: completed the handshake (X25519MLKEM768, ecdsa_secp256r1_sha256)
+
+  PASS  modulus_check       Server rejected invalid ML-KEM key (coefficient >= q)
+        sent:   X25519MLKEM768 key share whose ML-KEM-768 key has coefficient 0 set to 3329 (q; valid range is 0-3328)
+        server: alert 47 illegal_parameter
+        then:   valid X25519MLKEM768 handshake completed (server still serving)
+
+  PASS  wrong_length        Truncated: rejected, All-zero: rejected
+        sent:   X25519MLKEM768 key share cut to its first 10 bytes
+        server: alert 47 illegal_parameter
+        then:   valid X25519MLKEM768 handshake completed (server still serving)
+        sent:   X25519 key share of 32 zero bytes (a low-order point)
+        server: alert 47 illegal_parameter
+        then:   valid X25519 handshake completed (server still serving)
+
+  PASS  p256_ca_detection   No P-256 CA keys in the chain the server sent; leaf key is P-256 (not affected)
+        cert[0] leaf P-256    CN=localhost
+
+  PASS  flight_size         S->C: 1,748 bytes, C->S: 1,395 bytes
+        sent:   X25519MLKEM768 ClientHello and Finished, 1,395 bytes
+        server: completed the handshake (X25519MLKEM768, ecdsa_secp256r1_sha256)
+        server: first flight 1,748 bytes (TCP initial window 14,480; QUIC 3x budget 4,185)
+
+  PASS  tls12_fallback      TLS 1.2 refused; TLS 1.3 only
+        sent:   ClientHello offering TLS 1.2 only (via Python ssl / OpenSSL)
+        server: refused: [SSL: TLSV1_ALERT_PROTOCOL_VERSION] tlsv1 alert protocol version (_ssl.c:1148)
+
+  8 passed, 0 failed, 0 flagged, 8 tests
+
+  This is a capability statement: the server can negotiate these configurations, not that it always will.
 ```
 
 Each test targets a specific way PQC migration silently fails:
@@ -183,7 +213,7 @@ This is the line between a security tool and an attack tool.
 
 ## Documentation
 
-- [Probe guide](docs/probe-guide.md) — the 8 tests, how to read ✅ ⚠ ❌ ➖ and "inconclusive", scope files, limitations
+- [Probe guide](docs/probe-guide.md) — the 8 tests, how to read PASS, FAIL, FLAG, SKIP and the evidence lines, scope files, limitations
 - [Assure guide](docs/assure-guide.md) — how the ciphertext-modification test works, how to read it, limitations
 - [Timing guide](docs/timing-guide.md) — 12 tests, methodology, how to read results
 - [TLS guide](docs/tls-guide.md) — 9 configurations, byte counts, scale projections

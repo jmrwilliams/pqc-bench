@@ -211,13 +211,24 @@ class SocketTransport(Transport):
             return b''
         return self.recv() if ready else b''
 
+    # Why the last recv() came back empty: 'timeout', 'reset' or 'closed'.
+    last_end: str | None = None
+
     def recv(self) -> bytes:
         self._sock.settimeout(self._timeout)
         try:
             first = self._sock.recv(65536)
-        except OSError:                      # timeout, reset, closed
+        except TimeoutError:
+            self.last_end = 'timeout'
+            return b''
+        except ConnectionResetError:
+            self.last_end = 'reset'
+            return b''
+        except OSError:
+            self.last_end = 'reset'
             return b''
         if not first:
+            self.last_end = 'closed'
             return b''
         buf = bytearray(first)
         # Make sure the first TLS record is complete (5-byte header + body).
