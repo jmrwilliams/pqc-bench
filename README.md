@@ -25,6 +25,19 @@ uv sync --extra test
 pqc-bench report --html report.html
 ```
 
+Customize for your environment:
+
+```bash
+pqc-bench report --html report.html \
+  --label "Production API" \
+  --connections 500000 \
+  --rtt 20 \
+  --resumption-rate 0.7 \
+  --pqc-client-pct 60 \
+  --egress-cost 0.09 \
+  --sensitivity-years 10
+```
+
 This runs both the timing analysis and TLS benchmarks, then produces a combined HTML report:
 
 ```
@@ -59,6 +72,25 @@ HTML report: report.html
 **TLS benchmarks** measure handshake latency and bytes on the wire for 9 configurations covering classical, hybrid, and fully post-quantum TLS 1.3. The report includes scale projections showing the bandwidth and latency impact at 10K, 1M, and 100M connections per day.
 
 [See a sample report](docs/sample-report.html)
+
+## Environment options
+
+Describe your setup and the report gives you projections specific to it:
+
+| Option | What it does | Example |
+|--------|-------------|---------|
+| `--label TEXT` | Names the report (shows in header) | `--label "Prod API"` |
+| `--connections N` | Your daily connection volume | `--connections 500000` |
+| `--rtt MS` | Your network round-trip time (default: 50ms) | `--rtt 20` |
+| `--resumption-rate 0-1` | TLS session resumption rate. 0.7 = 70% of connections skip full handshake | `--resumption-rate 0.7` |
+| `--pqc-client-pct 0-100` | % of clients that support PQC. Rest fall back to classical | `--pqc-client-pct 60` |
+| `--egress-cost $/GB` | Cloud egress price. Turns bandwidth into $/year | `--egress-cost 0.09` |
+| `--sensitivity-years N` | How long your data must stay secret. Frames "harvest now, decrypt later" urgency | `--sensitivity-years 25` |
+| `--peak-cps N` | Peak new connections/second. Checks if your CPU can handle PQC at peak | `--peak-cps 500` |
+| `--chain-depth N` | Certificates in server chain (default: 2). More = more bytes with PQC certs | `--chain-depth 3` |
+| `--baseline TEXT` | Compare against this config instead of ECDSA | `--baseline "RSA-4096"` |
+
+Without these options, the report uses generic presets (10K/1M/100M connections, 50ms RTT). With them, it shows your actual numbers: "360,000 full PQC handshakes/day, 777 MB extra bandwidth, $25/year in egress."
 
 ## Individual commands
 

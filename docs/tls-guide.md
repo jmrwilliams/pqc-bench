@@ -76,15 +76,62 @@ For each preset and each PQC configuration, the report calculates:
 
 ## The 50ms RTT assumption
 
-The scale projections assume a 50ms network round trip. This is a typical internet RTT — roughly the latency between US coasts or between major European cities.
+The default scale projections assume a 50ms network round trip. You can override this with `--rtt` in the `pqc-bench report` command.
 
-Your actual latency depends on the connection:
-- **Local network / same datacenter**: 1–5ms
-- **Same continent**: 20–50ms
-- **Intercontinental**: 100–200ms
-- **Satellite / remote**: 300ms+
+## Customizing for your environment
 
-When a server's response exceeds the congestion window and the baseline's does not, the full RTT is added to the effective latency. At 50ms, that is significant. At 200ms, it dominates everything else.
+The `pqc-bench report` command accepts environment-specific inputs that make the projections relevant to your actual setup:
+
+```bash
+pqc-bench report --html report.html \
+  --label "Healthcare API Gateway" \
+  --connections 2000000 \
+  --rtt 20 \
+  --resumption-rate 0.7 \
+  --pqc-client-pct 60 \
+  --egress-cost 0.09 \
+  --sensitivity-years 25 \
+  --peak-cps 500
+```
+
+| Option | What it does | Why it matters |
+|--------|-------------|---------------|
+| `--label TEXT` | Names the report | Identifies which environment this report is for |
+| `--connections N` | Your daily connection volume | Scales per-handshake costs to daily/monthly totals |
+| `--rtt MS` | Network round-trip time (default: 50) | The congestion window penalty is one full RTT. 20ms on a LAN vs 200ms intercontinental changes the picture completely |
+| `--resumption-rate 0-1` | TLS session resumption rate | If 70% of connections resume, only 30% pay the full PQC handshake cost. Typical: 0.5-0.8 for browsers, near 0 for API-to-API |
+| `--pqc-client-pct 0-100` | % of clients supporting PQC | Clients that don't support PQC fall back to classical. During rollout this might be 30-60% |
+| `--egress-cost $/GB` | Cloud egress price | Turns bandwidth numbers into dollars. AWS ~$0.09/GB, GCP ~$0.08/GB, on-prem $0 |
+| `--sensitivity-years N` | Data confidentiality window | Frames the "harvest now, decrypt later" risk. 5 years = moderate urgency. 25 years (health records, government) = migrate now |
+| `--peak-cps N` | Peak connections/second | Checks whether your server CPU can handle PQC at peak load |
+| `--chain-depth N` | Certs in server chain (default: 2) | A 3-cert chain with ML-DSA-65 is 50% more bytes than a 2-cert chain |
+| `--baseline TEXT` | Baseline config name | Compare against RSA-4096 instead of ECDSA if that's what you currently run |
+
+**Without these options**, the report uses generic presets (10K/1M/100M connections, 50ms RTT, no resumption, 100% PQC support). **With them**, it shows numbers specific to your setup.
+
+**Example output with environment inputs:**
+
+```
+Your environment (2,000,000 connections/day, 20ms RTT):
+  Session resumption: 70% → 360,000 full PQC handshakes/day
+  PQC client support: 60% → 360,000 PQC + 240,000 classical
+
+  X25519MLKEM768 + ECDSA                    777 MB/day  +0.3ms/conn  $25/yr
+  X25519MLKEM768 + ML-DSA-65                5.3 GB/day  +23.0ms/conn $174/yr
+
+  Data sensitivity: 25 years. High urgency — data captured today could be
+  decrypted within its confidentiality window.
+```
+
+### Typical RTT values
+
+| Connection type | RTT |
+|----------------|-----|
+| Same datacenter | 1-5ms |
+| Same region (e.g., US East) | 10-20ms |
+| Cross-continent | 50-100ms |
+| Intercontinental | 150-250ms |
+| Satellite / remote | 300ms+ |
 
 ## Command reference
 
