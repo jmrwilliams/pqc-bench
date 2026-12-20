@@ -39,6 +39,13 @@ def describe(r: SweepResult) -> str:
         )
     if r.verdict == "WARN":
         kinds = sorted({x.outcome for x in r.results if x.outcome != "rejected"})
+        if kinds == ["no-answer"]:
+            n = sum(1 for x in r.results if x.outcome == "no-answer")
+            return (
+                f"Nothing was accepted, but at {n} byte(s) the client closed the "
+                "connection without sending anything, so those bytes are untested: a "
+                f"rejection can't be told apart from a dropout. ({cov})"
+            )
         return f"Modified ciphertexts were not accepted, but behaviour was irregular: {', '.join(kinds)}. ({cov})"
     return f"Every modified ciphertext was rejected. ({cov})"
 

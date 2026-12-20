@@ -272,8 +272,10 @@ def _listen_and_sweep(listen, scope, ca_path, connect_timeout, group, positions,
         click.echo(f"Listening on {lc.host}:{lc.port} for a TLS 1.3 client offering {group}.",
                    err=True)
         click.echo(
-            f"The client must connect up to {need} times: 1 unmodified handshake "
-            f"first, then one per tested byte ({len(chosen)}), then 1 more at the end.",
+            f"The client must connect at least {need} times: 1 unmodified handshake "
+            f"first, then one per tested byte ({len(chosen)}), then 1 more at the end. "
+            "A connection the client closes without answering is retried, so keep "
+            "it connecting until a result is printed.",
             err=True,
         )
         if ca_path:

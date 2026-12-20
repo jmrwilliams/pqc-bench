@@ -12,6 +12,7 @@ import struct
 from dataclasses import dataclass
 
 from cryptography import x509
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, padding
 
@@ -123,6 +124,19 @@ class HandshakeResult:
     error: str | None = None
     client_to_server_bytes: int = 0
     server_to_client_bytes: int = 0
+    # Server role only: what the client sent after our encrypted flight.
+    #   CLIENT_KEY_EXPECTED   its record decrypted under the key we derived
+    #   CLIENT_KEY_DIFFERENT  its record did not decrypt: it derived another key
+    #   CLIENT_ALERT          it sent a plaintext alert (an active abort)
+    #   None                  it sent nothing (closed, reset or timed out)
+    client_key: str | None = None
+
+
+CLIENT_KEY_EXPECTED = "expected"
+CLIENT_KEY_DIFFERENT = "different"
+CLIENT_ALERT = "alert"
+
+_ALERT_BAD_RECORD_MAC = 20
 
 
 class Handshake:
@@ -374,6 +388,22 @@ class Handshake:
             ss, transcript.current_hash(),
         )
         s_key, s_iv = derive_traffic_keys(s_hs)
+        c_key, c_iv = derive_traffic_keys(c_hs)
+
+        def decrypt_server(payload: bytes, seq_num: int) -> tuple[int, bytes]:
+            # A record that doesn't decrypt means we derived a different
+            # shared secret (e.g. the implicit-rejection decoy).  Abort the
+            # way real stacks do: an encrypted bad_record_mac alert.
+            try:
+                return decrypt_record(payload, s_key, s_iv, seq_num)
+            except InvalidTag:
+                alert = bytes([2, _ALERT_BAD_RECORD_MAC])
+                self.transport.send(
+                    encrypt_record(ContentType.ALERT, alert, c_key, c_iv, 0),
+                )
+                raise ValueError(
+                    'Server record did not decrypt (bad_record_mac); alert sent'
+                ) from None
 
         # (n) Decrypt server encrypted records
         seq = 0
@@ -381,7 +411,7 @@ class Handshake:
         srv_fin = hash_before_fin = None
 
         for ep in enc_payloads:
-            inner_ct, pt = decrypt_record(ep, s_key, s_iv, seq)
+            inner_ct, pt = decrypt_server(ep, seq)
             seq += 1
             if inner_ct != ContentType.HANDSHAKE:
                 continue
@@ -406,7 +436,7 @@ class Handshake:
                     ct, payload, rem2 = parse_record(rem2)
                     if ct != ContentType.APPLICATION_DATA:
                         continue
-                    inner_ct, pt = decrypt_record(payload, s_key, s_iv, seq)
+                    inner_ct, pt = decrypt_server(payload, seq)
                     seq += 1
                     if inner_ct != ContentType.HANDSHAKE:
                         continue
@@ -437,7 +467,6 @@ class Handshake:
         )
 
         # (r-s) Client Finished
-        c_key, c_iv = derive_traffic_keys(c_hs)
         cfk = derive_finished_key(c_hs)
         c_verify = compute_finished_verify(cfk, transcript.current_hash())
         fin_msg = build_finished(c_verify)
@@ -589,10 +618,23 @@ class Handshake:
         transcript.update(fin_msg)
 
         # (j) Encrypt and send
+        records = []
         for msg in (ee_msg, cert_msg, cv_msg, fin_msg):
-            rec = encrypt_record(ContentType.HANDSHAKE, msg, s_key, s_iv, seq)
-            s2c += self.transport.send(rec)
+            records.append(encrypt_record(ContentType.HANDSHAKE, msg, s_key, s_iv, seq))
             seq += 1
+        early = b''
+        if 'ciphertext' in self.mutators:
+            # A client with a different key fails on EncryptedExtensions,
+            # alerts and closes.  If Certificate etc. were already sitting
+            # unread in its socket, its TCP stack would answer the close with
+            # a reset, which can destroy the alert before we read it, and a
+            # rejection would look like a silent dropout.  So send EE alone
+            # and give the client a moment to object before sending the rest.
+            s2c += self.transport.send(records[0])
+            early = self.transport.poll(0.05)
+            records = records[1:]
+        if not early:
+            s2c += self.transport.send(b''.join(records))
 
         # (k-l) Client Finished
         c_key, c_iv = derive_traffic_keys(c_hs)
@@ -602,9 +644,15 @@ class Handshake:
         # nothing more to say.  Giving up after one read would report "no
         # Finished" for a client that was merely a few milliseconds behind,
         # which `assure` would then misread as the client rejecting us.
+        #
+        # What the client sends next is also the evidence `assure` needs: a
+        # record that decrypts under our key means the client derived the
+        # same shared secret; one that doesn't means it derived a different
+        # one.  A client that sends nothing has told us nothing.
         enc_pl = None
+        plain_alert = None
         for _ in range(4):
-            cl_data = self._recv()
+            cl_data, early = (early or self._recv()), b''
             if not cl_data:
                 break
             c2s += len(cl_data)
@@ -613,32 +661,50 @@ class Handshake:
                 ct, payload, remaining = parse_record(remaining)
                 if ct == ContentType.CHANGE_CIPHER_SPEC:
                     continue
+                if ct == ContentType.ALERT and len(payload) >= 2:
+                    plain_alert = payload[1]
+                    break
                 if ct == ContentType.APPLICATION_DATA:
                     enc_pl = payload
                     break
-            if enc_pl is not None:
+            if enc_pl is not None or plain_alert is not None:
                 break
-        if enc_pl is None:
+
+        def fail(error: str, client_key: str | None) -> HandshakeResult:
             return HandshakeResult(
-                success=False, error='No encrypted client Finished received',
+                success=False, error=error, client_key=client_key,
                 client_to_server_bytes=c2s, server_to_client_bytes=s2c,
             )
-        _, pt = decrypt_record(enc_pl, c_key, c_iv, 0)
+
+        if enc_pl is None:
+            if plain_alert is not None:
+                return fail(f'Client sent plaintext alert {plain_alert}', CLIENT_ALERT)
+            return fail('No encrypted client Finished received', None)
+        try:
+            inner_ct, pt = decrypt_record(enc_pl, c_key, c_iv, 0)
+        except InvalidTag:
+            return fail(
+                'Client record did not decrypt: the client derived a '
+                'different shared secret', CLIENT_KEY_DIFFERENT,
+            )
+        if inner_ct == ContentType.ALERT:
+            desc = pt[1] if len(pt) >= 2 else -1
+            return fail(
+                f'Client sent alert {desc} under the expected key',
+                CLIENT_KEY_EXPECTED,
+            )
         _, fin_pl, _ = parse_handshake(pt)
 
         cfk = derive_finished_key(c_hs)
         expected = compute_finished_verify(cfk, transcript.current_hash())
         if fin_pl != expected:
-            return HandshakeResult(
-                success=False, error='Client Finished verification failed',
-                client_to_server_bytes=c2s, server_to_client_bytes=s2c,
-            )
+            return fail('Client Finished verification failed', CLIENT_KEY_EXPECTED)
 
         srv_sigalg = SIG_ALGORITHM_NAMES.get(
             sig_alg_id, f'unknown(0x{sig_alg_id:04x})',
         )
         return HandshakeResult(
             success=True, negotiated_group=sel_group,
-            server_sigalg=srv_sigalg,
+            server_sigalg=srv_sigalg, client_key=CLIENT_KEY_EXPECTED,
             client_to_server_bytes=c2s, server_to_client_bytes=s2c,
         )

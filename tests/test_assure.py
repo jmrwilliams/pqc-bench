@@ -857,3 +857,155 @@ def test_cli_listen_validation():
     assert bad.exit_code != 0 and "HOST:PORT" in bad.output
     open_ = run(main, ["assure", "client", "--listen", "0.0.0.0:4433"])
     assert open_.exit_code != 0 and "--scope" in open_.output
+
+
+# ---------------------------------------------------------------------------
+# Evidence: a rejection must be seen, not inferred from silence
+# ---------------------------------------------------------------------------
+
+from pqc_bench.engine.handshake import (  # noqa: E402
+    CLIENT_ALERT,
+    CLIENT_KEY_DIFFERENT,
+    CLIENT_KEY_EXPECTED,
+    HandshakeResult,
+)
+from pqc_bench.assure.sweep import NO_ANSWER, NO_ANSWER_RETRIES, REJECTED  # noqa: E402
+
+
+class _ScriptedClient:
+    """A client double: controls succeed, modified handshakes return *result*."""
+
+    def __init__(self, result: HandshakeResult, group: str = "X25519MLKEM768"):
+        self.layout = layout_for(GROUP_PARAMS[group])
+        self.name = "scripted client"
+        self._result = result
+        self.calls = 0
+
+    def handshake(self, mutator):
+        self.calls += 1
+        if mutator is None:
+            return HandshakeResult(success=True, client_key=CLIENT_KEY_EXPECTED)
+        return self._result
+
+
+def test_silent_client_is_a_warning_never_a_pass():
+    # A client that closes without sending anything might have rejected the
+    # ciphertext or might have crashed; the sweep must not call that a PASS.
+    c = _ScriptedClient(HandshakeResult(success=False, error="closed", client_key=None))
+    r = run_client_sweep(c, positions=[0, 500, 1087])
+    assert r.verdict == "WARN"
+    assert {x.outcome for x in r.results} == {NO_ANSWER}
+    assert c.calls == 2 + 3 * NO_ANSWER_RETRIES     # each position retried
+    assert "dropout" in describe(r)
+
+
+def test_client_that_derives_real_key_but_aborts_is_a_fail():
+    # Its next record decrypted under the real key: it accepted the modified
+    # ciphertext, even though it didn't finish the handshake.
+    c = _ScriptedClient(HandshakeResult(
+        success=False, error="Client sent alert 42 under the expected key",
+        client_key=CLIENT_KEY_EXPECTED,
+    ))
+    r = run_client_sweep(c, positions=[0, 1087])
+    assert r.verdict == "FAIL"
+
+
+@pytest.mark.parametrize("evidence", [CLIENT_KEY_DIFFERENT, CLIENT_ALERT])
+def test_alert_or_other_key_counts_as_rejection(evidence):
+    c = _ScriptedClient(HandshakeResult(success=False, error="x", client_key=evidence))
+    r = run_client_sweep(c, positions=[0, 1087])
+    assert r.verdict == "PASS"
+    assert c.calls == 2 + 2                          # no retries needed
+
+
+def test_server_sees_decoy_key_from_engine_client():
+    # The engine client, given a modified ciphertext, derives the decoy key,
+    # sends an encrypted bad_record_mac, and the server reports "different".
+    flip = layout_for(GROUP_PARAMS["X25519MLKEM768"]).safe_flip(100)
+    res = EngineClient().handshake(lambda ct: apply_flip(ct, flip))
+    assert not res.success
+    assert res.client_key == CLIENT_KEY_DIFFERENT
+
+
+def test_server_sees_openssl_alert():
+    flip = layout_for(GROUP_PARAMS["X25519MLKEM768"]).safe_flip(100)
+    res = OpenSSLClient().handshake(lambda ct: apply_flip(ct, flip))
+    assert not res.success
+    assert res.client_key in (CLIENT_KEY_DIFFERENT, CLIENT_ALERT)
+
+
+def test_rejections_over_real_tcp_carry_evidence():
+    # Over TCP a client that aborts with unread data in its socket sends a
+    # reset that can destroy its alert; the server sends EncryptedExtensions
+    # alone first so the alert survives.  Every position must show evidence.
+    import threading
+    from pqc_bench.assure.listener import ListeningClient
+
+    lc = ListeningClient("127.0.0.1", 0, connect_timeout=20)
+    results = []
+
+    def serve():
+        for pos in range(0, 1088, 40):
+            flip = lc.layout.safe_flip(pos)
+            results.append(lc.handshake(lambda ct, f=flip: apply_flip(ct, f)))
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    try:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.minimum_version = ctx.maximum_version = ssl.TLSVersion.TLSv1_3
+        ctx.load_verify_locations(cadata=lc.chain.ca_cert_pem.decode())
+        ctx.set_groups("X25519MLKEM768")
+        for _ in range(len(range(0, 1088, 40))):
+            try:
+                with socket.create_connection(("127.0.0.1", lc.port), timeout=10) as s:
+                    with ctx.wrap_socket(s, server_hostname="localhost"):
+                        pass
+            except (ssl.SSLError, OSError):
+                pass
+        t.join(30)
+    finally:
+        lc.close()
+    assert len(results) == len(range(0, 1088, 40))
+    assert all(r.client_key in (CLIENT_KEY_DIFFERENT, CLIENT_ALERT) for r in results), \
+        [r.error for r in results]
+
+
+def test_test_ca_passes_strict_x509_verification():
+    # Python 3.13+'s default context sets VERIFY_X509_STRICT, which rejects
+    # certificates without key identifiers.  Clients using it must be able
+    # to complete the control handshake.
+    from cryptography import x509
+
+    from pqc_bench.tls.certs import ecdsa_chain
+
+    ch = ecdsa_chain()
+    ctx = ssl.create_default_context(cadata=ch.ca_cert_pem.decode())
+    leaf = x509.load_pem_x509_certificate(ch.leaf_cert_pem)
+    ca = x509.load_pem_x509_certificate(ch.ca_cert_pem)
+    assert ctx.verify_flags & ssl.VERIFY_X509_STRICT
+    for cert in (leaf, ca):
+        cert.extensions.get_extension_for_class(x509.AuthorityKeyIdentifier)
+        cert.extensions.get_extension_for_class(x509.SubjectKeyIdentifier)
+    # A full strict handshake over memory BIOs.
+    import tempfile
+    from pathlib import Path
+    d = Path(tempfile.mkdtemp())
+    (d / "chain.pem").write_bytes(ch.chain_pem)
+    (d / "key.pem").write_bytes(ch.leaf_key_pem)
+    sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    sctx.load_cert_chain(str(d / "chain.pem"), str(d / "key.pem"))
+    a_in, a_out, b_in, b_out = (ssl.MemoryBIO() for _ in range(4))
+    c = ctx.wrap_bio(a_in, a_out, server_hostname="localhost")
+    s = sctx.wrap_bio(b_in, b_out, server_side=True)
+    done = set()
+    for _ in range(10):
+        for name, obj in (("c", c), ("s", s)):
+            try:
+                obj.do_handshake()
+                done.add(name)
+            except ssl.SSLWantReadError:
+                pass
+        b_in.write(a_out.read())
+        a_in.write(b_out.read())
+    assert done == {"c", "s"}

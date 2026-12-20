@@ -23,6 +23,13 @@ ACCEPTED = "ACCEPTED"
 ERROR = "error"
 NONDETERMINISTIC = "nondeterministic"
 BAD_REJECTION_KEY = "wrong-rejection-key"
+NO_ANSWER = "no-answer"
+
+# A client that closes a connection without sending anything has told us
+# nothing: it may have rejected the ciphertext, or crashed, or been killed.
+# Such connections are retried this many times before the position is
+# reported as "no-answer" (a WARN, never a PASS).
+NO_ANSWER_RETRIES = 3
 
 
 @dataclass
@@ -242,23 +249,10 @@ def run_client_sweep(
         def mutate(ct: bytes, _f=flip) -> bytes:
             return apply_flip(ct, _f)
 
-        completed = False
-        last_error = ""
-        for _ in range(max(1, trials)):
-            res = client.handshake(mutate)
-            if res.success:
-                completed = True
-                break
-            last_error = res.error or ""
-        if completed:
-            out.results.append(PositionResult(
-                pos, flip.region, flip.coeff_bit, flip.shift, ACCEPTED,
-                "client completed the handshake with a modified ciphertext",
-            ))
-        else:
-            out.results.append(PositionResult(
-                pos, flip.region, flip.coeff_bit, flip.shift, REJECTED, last_error,
-            ))
+        outcome, detail = _classify_client(client, mutate, trials)
+        out.results.append(PositionResult(
+            pos, flip.region, flip.coeff_bit, flip.shift, outcome, detail,
+        ))
         if progress:
             progress(i + 1, len(positions))
 
@@ -273,3 +267,43 @@ def run_client_sweep(
         )
     out.elapsed_seconds = time.perf_counter() - t0
     return out
+
+
+def _classify_client(client, mutate, trials: int) -> tuple[str, str]:
+    """Run handshakes with one modified ciphertext and decide what happened.
+
+    The server side reports what the client sent after our flight
+    (``HandshakeResult.client_key``):
+
+    * finished, or a record that decrypts under our key: the client derived
+      the real shared secret from a modified ciphertext.  Accepted.
+    * a record that doesn't decrypt under our key, or a plaintext alert: the
+      client derived a different key (the decoy) or actively aborted.
+      Rejected.
+    * nothing: no evidence either way.  Retried, then reported as no-answer.
+    """
+    from pqc_bench.engine.handshake import (
+        CLIENT_ALERT, CLIENT_KEY_DIFFERENT, CLIENT_KEY_EXPECTED,
+    )
+    evidence = silent = 0
+    last_error = ""
+    while evidence < max(1, trials) and silent < NO_ANSWER_RETRIES:
+        res = client.handshake(mutate)
+        if res.success:
+            return ACCEPTED, "client completed the handshake with a modified ciphertext"
+        if res.client_key == CLIENT_KEY_EXPECTED:
+            return ACCEPTED, (
+                "client derived the real key from a modified ciphertext (its next "
+                f"record decrypted under it) but did not finish: {res.error}"
+            )
+        last_error = res.error or ""
+        if res.client_key in (CLIENT_KEY_DIFFERENT, CLIENT_ALERT):
+            evidence += 1
+        else:
+            silent += 1
+    if evidence:
+        return REJECTED, last_error
+    return NO_ANSWER, (
+        f"client closed {silent} connections without sending anything, so a "
+        f"rejection can't be told apart from a dropout ({last_error or 'no detail'})"
+    )

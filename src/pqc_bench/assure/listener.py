@@ -115,5 +115,9 @@ class ListeningClient:
 
 
 def connections_needed(n_positions: int, trials: int = 1) -> int:
-    """Handshakes a sweep will request: control + positions x trials + control."""
+    """Fewest handshakes a sweep requests: control + positions x trials + control.
+
+    Connections the client closes without answering are retried, so a sweep
+    can need more.
+    """
     return 2 + n_positions * max(1, trials)

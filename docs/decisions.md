@@ -206,3 +206,16 @@ This changes the scope: Layer 3 is not just measurement code, it's output format
 **Decision:** Fix the engine to the RFC and add interoperability tests that run every one of the eight groups against OpenSSL in both directions, plus tests pinning the code points and the secret order. Run against the old engine, exactly the four NIST-hybrid cases fail. The probe now reports 8/8.
 
 **Lesson:** A protocol implementation tested only against itself proves it is self-consistent, not that it is correct. Anything the engine speaks must be exercised against an independent implementation.
+
+## 019: A client rejection must be observed, not inferred from silence
+**Context:** Testing `assure client --listen` against Go, BoringSSL, wolfSSL and Chrome showed two ways a sweep could count a byte as "rejected" without evidence. Chrome sometimes abandoned a connection mid-handshake while its process exited. And on Windows, a client that aborted with records still unread in its socket answered its own close with a TCP reset, which sometimes destroyed the alert it had just sent; about 1 in 6 rejections by Python's OpenSSL client arrived as silence. The sweep treated every handshake that didn't finish as a rejection, so a client that crashed or was killed would have looked safe.
+**Alternatives:**
+- Keep "didn't finish = rejected" and rely on the end-of-sweep control. That catches a client that stops working, but not one that drops individual connections.
+- Count silent connections as errors and give no verdict. Safe, but one dropped connection in 1,500 would sink a whole sweep.
+- Classify each handshake by what the client sends after our flight, retry the silent ones, and report positions that stay silent.
+**Decision:** The third. The server now reports what it saw: a record that doesn't decrypt under our key (the client derived a different key: rejected), a plaintext alert (an active abort: rejected), a record that does decrypt under our key (the client derived the real key: accepted, even if it then aborted), or nothing. A silent connection is retried up to 3 times; a position that stays silent is reported as `no-answer`, which makes the verdict WARN, never PASS. To keep the alert from being destroyed, when a ciphertext is modified the server sends EncryptedExtensions on its own and waits 50 ms for an objection before sending the rest of its flight; the client then has nothing unread when it closes. The engine's own client now sends an encrypted `bad_record_mac` alert when a server record won't decrypt, as real stacks do.
+**Cost:** Up to 50 ms per modified handshake, about a minute on a full ML-KEM-1024 sweep, and the listener needs a few more connections than the minimum if the client drops some.
+
+## 020: Test certificates carry the extensions a public CA would issue
+**Context:** Python 3.13+'s default TLS context sets `VERIFY_X509_STRICT`, which rejected the test chain ("Missing Authority Key Identifier"). Any client built that way couldn't complete the control handshake.
+**Decision:** All generated chains (ECDSA, RSA, ML-DSA-65) now carry subject and authority key identifiers and key usage, and the leaf carries extended key usage `serverAuth`. This adds about 180 bytes to the server's flight (the probe's lab flight went from 2,134 to 2,318 bytes; ECDSA signature lengths vary by a byte or two).

@@ -7,6 +7,7 @@ TCP transport enforces scope gating via ScopeConfig.
 from __future__ import annotations
 
 import abc
+import select
 import socket
 import ssl
 import threading
@@ -32,6 +33,14 @@ class Transport(abc.ABC):
         n = self.send(data[:boundary])
         n += self.send(data[boundary:])
         return n
+
+    def poll(self, timeout: float) -> bytes:
+        """Return whatever the peer sends within *timeout* seconds, or b''.
+
+        Only transports over a real network need this (see
+        :class:`SocketTransport`); in-process ones return b''.
+        """
+        return b''
 
 
 class MemoryBIOTransport(Transport):
@@ -194,6 +203,13 @@ class SocketTransport(Transport):
     def send(self, data: bytes) -> int:
         self._sock.sendall(data)
         return len(data)
+
+    def poll(self, timeout: float) -> bytes:
+        try:
+            ready, _, _ = select.select([self._sock], [], [], timeout)
+        except (OSError, ValueError):
+            return b''
+        return self.recv() if ready else b''
 
     def recv(self) -> bytes:
         self._sock.settimeout(self._timeout)

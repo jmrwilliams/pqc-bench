@@ -44,6 +44,60 @@ def _validity() -> tuple[datetime.datetime, datetime.datetime]:
     return now, now + datetime.timedelta(days=365)
 
 
+# Strict verifiers (Python 3.13+'s default context sets VERIFY_X509_STRICT,
+# for example) reject certificates without key identifiers and key usage,
+# so the test chain carries the extensions a public CA would issue.
+
+def _ca_extensions(builder: x509.CertificateBuilder, ca_pub) -> x509.CertificateBuilder:
+    ski = x509.SubjectKeyIdentifier.from_public_key(ca_pub)
+    return (
+        builder
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=False, content_commitment=False,
+                key_encipherment=False, data_encipherment=False,
+                key_agreement=False, key_cert_sign=True, crl_sign=True,
+                encipher_only=False, decipher_only=False,
+            ),
+            critical=True,
+        )
+        .add_extension(ski, critical=False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_subject_key_identifier(ski),
+            critical=False,
+        )
+    )
+
+
+def _leaf_extensions(builder: x509.CertificateBuilder, leaf_pub, ca_pub) -> x509.CertificateBuilder:
+    return (
+        builder
+        .add_extension(
+            x509.SubjectAlternativeName([x509.DNSName("localhost")]),
+            critical=False,
+        )
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True, content_commitment=False,
+                key_encipherment=False, data_encipherment=False,
+                key_agreement=False, key_cert_sign=False, crl_sign=False,
+                encipher_only=False, decipher_only=False,
+            ),
+            critical=True,
+        )
+        .add_extension(
+            x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]),
+            critical=False,
+        )
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(leaf_pub), critical=False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_pub),
+            critical=False,
+        )
+    )
+
+
 @lru_cache(maxsize=8)
 def rsa_chain(key_size: int = 2048) -> CertChain:
     """Generate an RSA CA + leaf chain at the given key size."""
@@ -53,33 +107,28 @@ def rsa_chain(key_size: int = 2048) -> CertChain:
     name = f"RSA-{key_size}"
 
     ca_key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
-    ca_cert = (
+    ca_cert = _ca_extensions(
         x509.CertificateBuilder()
         .subject_name(_make_name(f"pqc-bench {name} CA"))
         .issuer_name(_make_name(f"pqc-bench {name} CA"))
         .public_key(ca_key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(not_before)
-        .not_valid_after(not_after)
-        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
-        .sign(ca_key, hashes.SHA256())
-    )
+        .not_valid_after(not_after),
+        ca_key.public_key(),
+    ).sign(ca_key, hashes.SHA256())
 
     leaf_key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
-    leaf_cert = (
+    leaf_cert = _leaf_extensions(
         x509.CertificateBuilder()
         .subject_name(_make_name(f"pqc-bench {name} leaf"))
         .issuer_name(ca_cert.subject)
         .public_key(leaf_key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(not_before)
-        .not_valid_after(not_after)
-        .add_extension(
-            x509.SubjectAlternativeName([x509.DNSName("localhost")]),
-            critical=False,
-        )
-        .sign(ca_key, hashes.SHA256())
-    )
+        .not_valid_after(not_after),
+        leaf_key.public_key(), ca_key.public_key(),
+    ).sign(ca_key, hashes.SHA256())
 
     return CertChain(
         ca_cert_pem=ca_cert.public_bytes(serialization.Encoding.PEM),
@@ -115,34 +164,29 @@ def ecdsa_chain() -> CertChain:
 
     # CA key and self-signed cert
     ca_key = ec.generate_private_key(ec.SECP256R1())
-    ca_cert = (
+    ca_cert = _ca_extensions(
         x509.CertificateBuilder()
         .subject_name(_make_name("pqc-bench ECDSA CA"))
         .issuer_name(_make_name("pqc-bench ECDSA CA"))
         .public_key(ca_key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(not_before)
-        .not_valid_after(not_after)
-        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
-        .sign(ca_key, hashes.SHA256())
-    )
+        .not_valid_after(not_after),
+        ca_key.public_key(),
+    ).sign(ca_key, hashes.SHA256())
 
     # Leaf key and cert signed by CA
     leaf_key = ec.generate_private_key(ec.SECP256R1())
-    leaf_cert = (
+    leaf_cert = _leaf_extensions(
         x509.CertificateBuilder()
         .subject_name(_make_name("pqc-bench ECDSA leaf"))
         .issuer_name(ca_cert.subject)
         .public_key(leaf_key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(not_before)
-        .not_valid_after(not_after)
-        .add_extension(
-            x509.SubjectAlternativeName([x509.DNSName("localhost")]),
-            critical=False,
-        )
-        .sign(ca_key, hashes.SHA256())
-    )
+        .not_valid_after(not_after),
+        leaf_key.public_key(), ca_key.public_key(),
+    ).sign(ca_key, hashes.SHA256())
 
     return CertChain(
         ca_cert_pem=ca_cert.public_bytes(serialization.Encoding.PEM),
@@ -172,34 +216,29 @@ def mldsa65_chain() -> CertChain:
 
     # CA
     ca_key = MLDSA65PrivateKey.generate()
-    ca_cert = (
+    ca_cert = _ca_extensions(
         x509.CertificateBuilder()
         .subject_name(_make_name("pqc-bench ML-DSA-65 CA"))
         .issuer_name(_make_name("pqc-bench ML-DSA-65 CA"))
         .public_key(ca_key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(not_before)
-        .not_valid_after(not_after)
-        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
-        .sign(ca_key, None)  # ML-DSA doesn't use a separate hash
-    )
+        .not_valid_after(not_after),
+        ca_key.public_key(),
+    ).sign(ca_key, None)  # ML-DSA doesn't use a separate hash
 
     # Leaf
     leaf_key = MLDSA65PrivateKey.generate()
-    leaf_cert = (
+    leaf_cert = _leaf_extensions(
         x509.CertificateBuilder()
         .subject_name(_make_name("pqc-bench ML-DSA-65 leaf"))
         .issuer_name(ca_cert.subject)
         .public_key(leaf_key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(not_before)
-        .not_valid_after(not_after)
-        .add_extension(
-            x509.SubjectAlternativeName([x509.DNSName("localhost")]),
-            critical=False,
-        )
-        .sign(ca_key, None)
-    )
+        .not_valid_after(not_after),
+        leaf_key.public_key(), ca_key.public_key(),
+    ).sign(ca_key, None)
 
     return CertChain(
         ca_cert_pem=ca_cert.public_bytes(serialization.Encoding.PEM),
