@@ -1,7 +1,0 @@
-{
-  "task_id": "task-polish-packaging",
-  "task_description": "Polish pqc-bench into a pip-installable single-command tool: add a combined 'pqc-bench report' command, fix PyPI metadata, write TLS docs, rewrite README, generate sample reports, add tests.",
-  "status": "pending",
-  "feature_order": ["FEAT-001", "FEAT-002"],
-  "blocked_reason": null
-}

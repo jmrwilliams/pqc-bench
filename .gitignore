@@ -29,11 +29,18 @@ Desktop.ini
 # Test vector cache (downloaded on demand, verified by SHA-256)
 .vectors_cache/
 
-# Timing and TLS reports
+# Timing and TLS reports (generated output, not source)
 reports/
 
-# Prompt backup
-PROMPT.md.bak
+# Kiro agent/workflow artifacts (internal process, not source)
+.agents/
+.worktrees/
 
-# Local research / scratch
+# Test tool caches
+.hypothesis/
+.pytest_cache/
+
+# Local research, strategy, and prompts (sensitive, not public)
 research/
+PROMPT.md
+PROMPT.md.bak
