@@ -44,3 +44,6 @@ reports/
 research/
 PROMPT.md
 PROMPT.md.bak
+
+# Nested private repo (independent git repo, never part of this public repo)
+pqc-assure-private/
