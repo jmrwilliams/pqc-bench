@@ -236,13 +236,13 @@ def test_sweep_reports_two_separate_ranges():
 def test_expect_fail_but_not_caught_is_not_as_expected():
     r = run_decaps_sweep(ToyTarget(LAYOUT_768), positions_mode="tail", expect="fail")
     assert r.verdict == "PASS" and not r.behaved_as_expected
-    assert label(r)[1] == "MISSED"
+    assert label(r) == "MISSED"
 
 
 def test_a_failing_real_target_does_not_behave_as_expected():
     r = run_decaps_sweep(ToyTarget(LAYOUT_768, skip=(1056, 1088)), positions_mode="tail")
     assert r.verdict == "FAIL" and not r.behaved_as_expected
-    assert label(r)[1] == "FAIL"
+    assert label(r) == "FAIL"
 
 
 def test_broken_control_is_an_error_not_a_pass():
@@ -608,7 +608,7 @@ def test_full_lab_behaves_as_expected():
     assert res.exit_code == 0, res.output
     assert "14 of 14 checks behaved as expected" in res.output
     # Count result lines, not occurrences of the word: progress lines say it too.
-    caught = [ln for ln in res.output.splitlines() if ln.startswith("\u2705 CAUGHT")]
+    caught = [ln for ln in res.output.splitlines() if ln.startswith("CAUGHT")]
     assert len(caught) == 6
     assert "MISSED" not in res.output
 

@@ -94,7 +94,7 @@ def lab(positions: str, html_path: str | None, json_path: str | None) -> None:
     from pqc_bench.assure.output import label as result_label
 
     def show(name, r):
-        click.echo(f"  done: {name} -> {result_label(r)[1]}", err=True)
+        click.echo(f"  done: {name} -> {result_label(r)}", err=True)
 
     results = run_lab(positions, on_result=show)
     click.echo("")

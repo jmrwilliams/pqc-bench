@@ -52,14 +52,14 @@ Runs the tool against targets whose behaviour is known, and checks it gets them 
 ```
 14 of 14 checks behaved as expected: correct implementations passed, deliberately broken ones were caught.
 
-✅ PASS   OpenSSL ML-KEM-768 (via pyca/cryptography)
-         Every modified ciphertext was rejected. (1088 of 1088 ciphertext bytes tested)
-✅ CAUGHT ML-KEM-768 reference with comparison skipping bytes 1056-1087  (broken on purpose)
-         Decapsulation accepted a modified ciphertext. At least 32 bytes (2.9% of the ciphertext) are not covered by the comparison: bytes 1056-1087. (143 of 1088 ciphertext bytes tested)
-✅ CAUGHT ML-KEM-1024 reference with comparison skipping bytes 784-1567  (broken on purpose)
-         Decapsulation accepted a modified ciphertext. At least 784 bytes (50.0% of the ciphertext) are not covered by the comparison: bytes 784-1567. (173 of 1568 ciphertext bytes tested)
-✅ CAUGHT Engine client patched to compare only the first half  (broken on purpose)
-         The client accepted a modified ciphertext. At least 544 bytes (50.0% of the ciphertext) are not covered by the comparison: bytes 544-1087. (143 of 1088 ciphertext bytes tested)
+PASS   OpenSSL ML-KEM-768 (via pyca/cryptography)
+       Every modified ciphertext was rejected. (1088 of 1088 ciphertext bytes tested)
+CAUGHT ML-KEM-768 reference with comparison skipping bytes 1056-1087  (broken on purpose)
+       Decapsulation accepted a modified ciphertext. At least 32 bytes (2.9% of the ciphertext) are not covered by the comparison: bytes 1056-1087. (143 of 1088 ciphertext bytes tested)
+CAUGHT ML-KEM-1024 reference with comparison skipping bytes 784-1567  (broken on purpose)
+       Decapsulation accepted a modified ciphertext. At least 784 bytes (50.0% of the ciphertext) are not covered by the comparison: bytes 784-1567. (173 of 1568 ciphertext bytes tested)
+CAUGHT Engine client patched to compare only the first half  (broken on purpose)
+       The client accepted a modified ciphertext. At least 544 bytes (50.0% of the ciphertext) are not covered by the comparison: bytes 544-1087. (143 of 1088 ciphertext bytes tested)
 ```
 
 If a check misfires, the tool says so and exits non-zero: don't trust its verdicts until that's fixed. [See a full sample report](sample-assure-report.html).
@@ -70,10 +70,10 @@ Calls decapsulation yourself, with a modified ciphertext at every byte position.
 
 ```
 $ pqc-bench assure decaps
-✅ PASS   OpenSSL ML-KEM-768 (via pyca/cryptography)
-         Every modified ciphertext was rejected. (1088 of 1088 ciphertext bytes tested)
-✅ PASS   OpenSSL ML-KEM-1024 (via pyca/cryptography)
-         Every modified ciphertext was rejected. (1568 of 1568 ciphertext bytes tested)
+PASS   OpenSSL ML-KEM-768 (via pyca/cryptography)
+       Every modified ciphertext was rejected. (1088 of 1088 ciphertext bytes tested)
+PASS   OpenSSL ML-KEM-1024 (via pyca/cryptography)
+       Every modified ciphertext was rejected. (1568 of 1568 ciphertext bytes tested)
 ```
 
 For each byte it checks that the result is not the real key, that asking twice gives the same answer, and, where it knows the key's secret seed, that the decoy key is exactly the value FIPS 203 specifies (`J(z‖ciphertext)`). OpenSSL's seed is available through pyca/cryptography, so for OpenSSL all three checks run at every position.
@@ -124,11 +124,11 @@ The client must offer a key share for the chosen group (`--group`, default `X255
 
 | Result | Meaning |
 |---|---|
-| ✅ **PASS** | Every tested byte was rejected. On this build and this CPU, the comparison covered everything tested. |
-| ❌ **FAIL** | The code returned the real key (or finished the handshake) for a modified ciphertext. The report lists the byte range the comparison does not cover. |
-| ⚠️ **WARN** | Nothing was accepted, but behaviour was irregular: an error instead of a decoy key, different answers for the same input, a decoy key that isn't `J(z‖ciphertext)`, or (for a TLS client) a byte where the client kept closing the connection without answering. |
-| ⛔ **ERROR** | The control failed: an unmodified ciphertext didn't decapsulate, or the client wouldn't handshake. No verdict is possible. |
-| ✅ **CAUGHT** / ⛔ **MISSED** | Only in `lab`. A deliberately broken target that was flagged, or one the tool failed to flag. |
+| **PASS** | Every tested byte was rejected. On this build and this CPU, the comparison covered everything tested. |
+| **FAIL** | The code returned the real key (or finished the handshake) for a modified ciphertext. The report lists the byte range the comparison does not cover. |
+| **WARN** | Nothing was accepted, but behaviour was irregular: an error instead of a decoy key, different answers for the same input, a decoy key that isn't `J(z‖ciphertext)`, or (for a TLS client) a byte where the client kept closing the connection without answering. |
+| **ERROR** | The control failed: an unmodified ciphertext didn't decapsulate, or the client wouldn't handshake. No verdict is possible. |
+| **CAUGHT** / **MISSED** | Only in `lab`. A deliberately broken target that was flagged, or one the tool failed to flag. |
 
 Every command exits `0` when everything behaved as expected and `1` otherwise, so it can gate a CI job.
 

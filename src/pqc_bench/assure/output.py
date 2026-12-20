@@ -50,20 +50,17 @@ def describe(r: SweepResult) -> str:
     return f"Every modified ciphertext was rejected. ({cov})"
 
 
-def label(r: SweepResult) -> tuple[str, str]:
-    """(icon, word) for a result.
+def label(r: SweepResult) -> str:
+    """The status word for a result: PASS, FAIL, WARN, ERROR, CAUGHT or MISSED.
 
     A target that is broken on purpose (``expect == "fail"``) is the tool's own
     calibration: flagging it is a success, so it reads CAUGHT, not FAIL.
+    Plain words, not emoji, so the output reads the same in any terminal,
+    log file or CI console.
     """
     if r.expect == "fail" and r.verdict != "ERROR":
-        return ("\u2705", "CAUGHT") if r.verdict == "FAIL" else ("\u26d4", "MISSED")
-    return {
-        "PASS": ("\u2705", "PASS"),
-        "FAIL": ("\u274c", "FAIL"),
-        "WARN": ("\u26a0\ufe0f", "WARN"),
-        "ERROR": ("\u26d4", "ERROR"),
-    }[r.verdict]
+        return "CAUGHT" if r.verdict == "FAIL" else "MISSED"
+    return r.verdict
 
 
 def format_terminal(results: list[SweepResult], *, calibration: bool = False) -> str:
@@ -76,12 +73,12 @@ def format_terminal(results: list[SweepResult], *, calibration: bool = False) ->
             lines.append("The tool itself is not behaving correctly; do not trust its verdicts.")
         lines.append("")
     for r in results:
-        icon, word = label(r)
+        word = label(r)
         tag = "  (broken on purpose)" if r.expect == "fail" else ""
-        lines.append(f"{icon} {word:6s} {r.target}{tag}")
-        lines.append(f"         {describe(r)}")
+        lines.append(f"{word:6s} {r.target}{tag}")
+        lines.append(f"       {describe(r)}")
         if r.expect == "fail" and r.verdict == "PASS":
-            lines.append("         The deliberately broken target was NOT flagged: the test missed it.")
+            lines.append("       The deliberately broken target was NOT flagged: the test missed it.")
     lines.append("")
     lines.append(SCOPE_NOTE)
     return "\n".join(lines)
@@ -174,7 +171,7 @@ def to_html(results: list[SweepResult], env: dict | None = None, *,
     for r in results:
         # A broken-on-purpose target that was caught is a success: show it green.
         c = "pass" if r.expect == "fail" and r.verdict == "FAIL" else css_cls[r.verdict]
-        word = label(r)[1]
+        word = label(r)
         tag = ('<span class="tag">calibration: broken on purpose</span>'
                if r.expect == "fail" else "")
         mode = "TLS client (adversarial server)" if r.mode == "tls-client" else "Decapsulation (direct call)"

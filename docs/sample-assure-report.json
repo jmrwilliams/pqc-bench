@@ -1,7 +1,7 @@
 {
   "tool": "pqc-bench assure",
   "version": "0.1.0",
-  "timestamp": "2026-12-20T13:22:36.386194+00:00",
+  "timestamp": "2026-12-20T23:28:10.892603+00:00",
   "environment": {
     "os": "Windows 10.0.26300",
     "cpu": "Intel(R) Core(TM) Ultra 7 265H",
@@ -34,7 +34,7 @@
       "notes": [
         "Decoy key checked against J(z||ciphertext) at every position."
       ],
-      "elapsed_seconds": 0.14,
+      "elapsed_seconds": 0.34,
       "summary": "Every modified ciphertext was rejected. (1088 of 1088 ciphertext bytes tested)"
     },
     {
@@ -55,7 +55,7 @@
       "notes": [
         "Decoy key checked against J(z||ciphertext) at every position."
       ],
-      "elapsed_seconds": 0.25,
+      "elapsed_seconds": 0.67,
       "summary": "Every modified ciphertext was rejected. (1568 of 1568 ciphertext bytes tested)"
     },
     {
@@ -76,7 +76,7 @@
       "notes": [
         "Decoy key checked against J(z||ciphertext) at every position."
       ],
-      "elapsed_seconds": 1.61,
+      "elapsed_seconds": 3.78,
       "summary": "Every modified ciphertext was rejected. (123 of 768 ciphertext bytes tested)"
     },
     {
@@ -97,7 +97,7 @@
       "notes": [
         "Decoy key checked against J(z||ciphertext) at every position."
       ],
-      "elapsed_seconds": 2.65,
+      "elapsed_seconds": 6.92,
       "summary": "Every modified ciphertext was rejected. (143 of 1088 ciphertext bytes tested)"
     },
     {
@@ -118,7 +118,7 @@
       "notes": [
         "Decoy key checked against J(z||ciphertext) at every position."
       ],
-      "elapsed_seconds": 4.5,
+      "elapsed_seconds": 11.39,
       "summary": "Every modified ciphertext was rejected. (173 of 1568 ciphertext bytes tested)"
     },
     {
@@ -337,7 +337,7 @@
       "notes": [
         "Decoy key checked against J(z||ciphertext) at every position."
       ],
-      "elapsed_seconds": 1.55,
+      "elapsed_seconds": 4.01,
       "summary": "Decapsulation accepted a modified ciphertext. At least 32 bytes (4.2% of the ciphertext) are not covered by the comparison: bytes 736-767. (123 of 768 ciphertext bytes tested)"
     },
     {
@@ -556,7 +556,7 @@
       "notes": [
         "Decoy key checked against J(z||ciphertext) at every position."
       ],
-      "elapsed_seconds": 2.7,
+      "elapsed_seconds": 6.74,
       "summary": "Decapsulation accepted a modified ciphertext. At least 32 bytes (2.9% of the ciphertext) are not covered by the comparison: bytes 1056-1087. (143 of 1088 ciphertext bytes tested)"
     },
     {
@@ -775,7 +775,7 @@
       "notes": [
         "Decoy key checked against J(z||ciphertext) at every position."
       ],
-      "elapsed_seconds": 4.51,
+      "elapsed_seconds": 11.45,
       "summary": "Decapsulation accepted a modified ciphertext. At least 32 bytes (2.0% of the ciphertext) are not covered by the comparison: bytes 1536-1567. (173 of 1568 ciphertext bytes tested)"
     },
     {
@@ -1546,7 +1546,7 @@
       "notes": [
         "Decoy key checked against J(z||ciphertext) at every position."
       ],
-      "elapsed_seconds": 4.44,
+      "elapsed_seconds": 11.54,
       "summary": "Decapsulation accepted a modified ciphertext. At least 784 bytes (50.0% of the ciphertext) are not covered by the comparison: bytes 784-1567. (173 of 1568 ciphertext bytes tested)"
     },
     {
@@ -1565,7 +1565,7 @@
       "control_detail": "",
       "non_rejected": [],
       "notes": [],
-      "elapsed_seconds": 1.01,
+      "elapsed_seconds": 2.63,
       "summary": "Every modified ciphertext was rejected. (143 of 1088 ciphertext bytes tested)"
     },
     {
@@ -1584,7 +1584,7 @@
       "control_detail": "",
       "non_rejected": [],
       "notes": [],
-      "elapsed_seconds": 1.56,
+      "elapsed_seconds": 3.89,
       "summary": "Every modified ciphertext was rejected. (173 of 1568 ciphertext bytes tested)"
     },
     {
@@ -1603,7 +1603,7 @@
       "control_detail": "",
       "non_rejected": [],
       "notes": [],
-      "elapsed_seconds": 2.84,
+      "elapsed_seconds": 5.64,
       "summary": "Every modified ciphertext was rejected. (143 of 1088 ciphertext bytes tested)"
     },
     {
@@ -2282,7 +2282,7 @@
         }
       ],
       "notes": [],
-      "elapsed_seconds": 2.84,
+      "elapsed_seconds": 5.67,
       "summary": "The client accepted a modified ciphertext. At least 544 bytes (50.0% of the ciphertext) are not covered by the comparison: bytes 544-1087. (143 of 1088 ciphertext bytes tested)"
     },
     {
@@ -2499,7 +2499,7 @@
         }
       ],
       "notes": [],
-      "elapsed_seconds": 2.87,
+      "elapsed_seconds": 5.39,
       "summary": "The client accepted a modified ciphertext. At least 32 bytes (2.9% of the ciphertext) are not covered by the comparison: bytes 1056-1087. (143 of 1088 ciphertext bytes tested)"
     }
   ]

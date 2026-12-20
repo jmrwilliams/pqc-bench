@@ -27,8 +27,8 @@ Run on 20 December 2026 on an Intel Core Ultra 7 265H (x86-64, AVX2), Windows 11
 wolfSSL 5.9.1, ML-KEM-1024, as the tool reports it:
 
 ```
-❌ FAIL   external TLS client via 127.0.0.1:19501 (MLKEM1024)
-         The client accepted a modified ciphertext. At least 32 bytes (2.0% of the ciphertext) are not covered by the comparison: bytes 1536-1567. (1568 of 1568 ciphertext bytes tested)
+FAIL   external TLS client via 127.0.0.1:4433 (MLKEM1024)
+       The client accepted a modified ciphertext. At least 32 bytes (2.0% of the ciphertext) are not covered by the comparison: bytes 1536-1567. (1568 of 1568 ciphertext bytes tested)
 ```
 
 That matches the published bug: the AVX2 comparison covered 1,536 of 1,568 bytes. ML-KEM-768 ciphertexts (1,088 bytes, an exact multiple of 32) aren't affected, and the tool passes them. wolfSSL was built with `--enable-intelasm`, so it used its AVX2 code on this CPU.
