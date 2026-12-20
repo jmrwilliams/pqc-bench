@@ -365,40 +365,86 @@ def tls(samples: int, html_path: str | None, json_path: str | None) -> None:
     show_default=True,
     help="Sample count for benchmarks.",
 )
+@click.option(
+    "--rtt",
+    type=float,
+    default=50.0,
+    show_default=True,
+    help="Your network round-trip time in ms. Affects scale projections.",
+)
+@click.option(
+    "--connections",
+    type=int,
+    default=None,
+    help="Your daily connection count. Replaces the default 10K/1M/100M presets.",
+)
+@click.option(
+    "--baseline",
+    type=str,
+    default=None,
+    help="Which config to compare against, e.g. 'RSA-4096'. Default: ECDSA.",
+)
+@click.option(
+    "--label",
+    type=str,
+    default=None,
+    help="Label for the report header, e.g. 'Production API cluster'.",
+)
 def report(html_path: str | None, json_path: str | None,
-           timing_only: bool, tls_only: bool, samples: int) -> None:
+           timing_only: bool, tls_only: bool, samples: int,
+           rtt: float, connections: int | None, baseline: str | None,
+           label: str | None) -> None:
     """Run timing analysis and TLS benchmarks, produce a unified report.
+
+    Customize for your environment with --rtt, --connections, and --baseline:
 
     \b
     Examples:
-      pqc-bench report                           # run everything
-      pqc-bench report --html report.html        # combined HTML report
-      pqc-bench report --timing-only -n 2000     # just timing, 2000 samples
+      pqc-bench report --html report.html
+      pqc-bench report --rtt 20 --connections 500000 --baseline RSA-4096
+      pqc-bench report --label "Production API" --html prod.html
+      pqc-bench report --timing-only -n 2000
     """
     if timing_only and tls_only:
         raise click.UsageError("Cannot use both --timing-only and --tls-only.")
 
     from pqc_bench.report import run_all, format_terminal_summary, to_html, to_json
 
-    data = run_all(samples, timing_only=timing_only, tls_only=tls_only)
+    user_env = {
+        "rtt_ms": rtt,
+        "connections_per_day": connections,
+        "baseline": baseline,
+        "label": label,
+    }
+
+    data = run_all(samples, timing_only=timing_only, tls_only=tls_only,
+                   baseline_name=baseline)
     timing_results = data["timing_results"]
     tls_results = data["tls_results"]
     env = data["env"]
 
-    summary = format_terminal_summary(timing_results, tls_results)
+    summary = format_terminal_summary(timing_results, tls_results,
+                                       rtt_ms=rtt, connections_per_day=connections,
+                                       baseline_name=baseline, label=label)
     if summary:
         click.echo(summary)
 
     if html_path:
         from pathlib import Path
         Path(html_path).write_text(
-            to_html(timing_results, tls_results, env), encoding="utf-8",
+            to_html(timing_results, tls_results, env,
+                    rtt_ms=rtt, connections_per_day=connections,
+                    baseline_name=baseline, label=label),
+            encoding="utf-8",
         )
         click.echo(f"HTML report: {html_path}")
 
     if json_path:
         from pathlib import Path
         Path(json_path).write_text(
-            to_json(timing_results, tls_results, env), encoding="utf-8",
+            to_json(timing_results, tls_results, env,
+                    rtt_ms=rtt, connections_per_day=connections,
+                    baseline_name=baseline, label=label),
+            encoding="utf-8",
         )
         click.echo(f"JSON report: {json_path}")

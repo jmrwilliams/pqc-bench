@@ -18,6 +18,7 @@ def run_all(
     samples: int,
     timing_only: bool = False,
     tls_only: bool = False,
+    baseline_name: str | None = None,
 ) -> dict:
     """Run timing analysis and/or TLS benchmarks.
 
@@ -61,9 +62,18 @@ def run_all(
 def format_terminal_summary(
     timing_results: list,
     tls_results: list,
+    *,
+    rtt_ms: float = 50.0,
+    connections_per_day: int | None = None,
+    baseline_name: str | None = None,
+    label: str | None = None,
 ) -> str:
     """Combined terminal summary."""
     parts: list[str] = []
+
+    if label:
+        parts.append(f"Environment: {label}")
+        parts.append("")
 
     if timing_results:
         n_pass = sum(1 for r in timing_results if r.verdict == "PASS")
@@ -75,11 +85,35 @@ def format_terminal_summary(
         )
 
     if tls_results:
-        from pqc_bench.tls.benchmark import format_summary
+        from pqc_bench.tls.benchmark import format_summary, compute_scale
 
         summary = format_summary(tls_results)
         if summary:
             parts.append(f"TLS: {summary}")
+
+        # Custom scale projection if user provided their numbers
+        if connections_per_day:
+            projections = compute_scale(tls_results, rtt_ms=rtt_ms)
+            # Find the PQC configs in projections
+            # Recompute with user's connection count
+            baseline = tls_results[0]
+            parts.append("")
+            parts.append(f"Your environment ({connections_per_day:,d} connections/day, {rtt_ms:.0f}ms RTT):")
+            for cr in tls_results[1:]:
+                if "MLKEM" not in cr.config.group and "ML-DSA" not in cr.config.name:
+                    continue
+                extra_bytes = cr.median_total - baseline.median_total
+                extra_ms = cr.p50_ms - baseline.p50_ms
+                cwnd_hit = cr.exceeds_cwnd and not baseline.exceeds_cwnd
+                effective_ms = extra_ms + (rtt_ms if cwnd_hit else 0)
+                bw_mb = (extra_bytes * connections_per_day) / (1024 * 1024)
+                bw_gb_mo = (bw_mb * 30) / 1024
+
+                bw_str = f"{bw_mb:.0f} MB/day" if bw_mb < 1024 else f"{bw_mb/1024:.1f} GB/day"
+                lat_str = f"+{effective_ms:.1f}ms/conn"
+                if cwnd_hit:
+                    lat_str += f" (incl. {rtt_ms:.0f}ms extra round trip)"
+                parts.append(f"  {cr.config.name:36s}  {bw_str:>14s}  {lat_str}")
 
     return "\n".join(parts)
 
@@ -92,6 +126,11 @@ def to_json(
     timing_results: list,
     tls_results: list,
     env: Environment,
+    *,
+    rtt_ms: float = 50.0,
+    connections_per_day: int | None = None,
+    baseline_name: str | None = None,
+    label: str | None = None,
 ) -> str:
     """Combined JSON report."""
     from pqc_bench.timing.report import _explain
@@ -101,6 +140,12 @@ def to_json(
         "version": __version__,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "environment": env.to_dict(),
+        "user_config": {
+            "rtt_ms": rtt_ms,
+            "connections_per_day": connections_per_day,
+            "baseline": baseline_name,
+            "label": label,
+        },
     }
 
     # Timing section
@@ -151,7 +196,7 @@ def to_json(
             })
 
         summary = format_summary(tls_results)
-        projections = compute_scale(tls_results)
+        projections = compute_scale(tls_results, rtt_ms=rtt_ms)
         scale_data = []
         for p in projections:
             scale_data.append({
@@ -187,6 +232,11 @@ def to_html(
     timing_results: list,
     tls_results: list,
     env: Environment,
+    *,
+    rtt_ms: float = 50.0,
+    connections_per_day: int | None = None,
+    baseline_name: str | None = None,
+    label: str | None = None,
 ) -> str:
     """Generate a self-contained combined HTML report."""
     from pqc_bench.timing.report import (
@@ -208,6 +258,13 @@ small { color: #888; }
 
     # -- Executive summary ---------------------------------------------------
     summary_parts: list[str] = []
+    report_title = "pqc-bench Report"
+    if label:
+        report_title = f"pqc-bench Report: {label}"
+        summary_parts.append(f"<strong>Environment:</strong> {label}. "
+                             f"RTT: {rtt_ms:.0f}ms."
+                             + (f" Connections/day: {connections_per_day:,d}."
+                                if connections_per_day else ""))
     if timing_results:
         n_pass = sum(1 for r in timing_results if r.verdict == "PASS")
         n_warn = sum(1 for r in timing_results if r.verdict == "WARN")
@@ -300,7 +357,7 @@ small { color: #888; }
                 )
 
         scale_rows = ""
-        projections = compute_scale(tls_results)
+        projections = compute_scale(tls_results, rtt_ms=rtt_ms)
         for scale_label, conn_per_day in SCALE_PRESETS:
             scale_projs = [
                 p for p in projections if p.label == scale_label
@@ -361,10 +418,45 @@ small { color: #888; }
     </tr>
     {scale_rows}
   </table>
-  <p><small>* Includes one extra network round trip (50ms) because the
+  <p><small>* Includes one extra network round trip ({rtt_ms:.0f}ms) because the
   server\u2019s response exceeds the TCP initial congestion window.
   Throughput loss is CPU-only and assumes single-threaded handshake
   processing.</small></p>
+"""
+
+        # Add user-specific projection if they provided --connections
+        if connections_per_day:
+            user_rows = ""
+            baseline_cr = tls_results[0]
+            for cr in tls_results[1:]:
+                extra_bytes = cr.median_total - baseline_cr.median_total
+                extra_ms = cr.p50_ms - baseline_cr.p50_ms
+                cwnd_hit = cr.exceeds_cwnd and not baseline_cr.exceeds_cwnd
+                effective_ms = extra_ms + (rtt_ms if cwnd_hit else 0)
+                bw_mb = (extra_bytes * connections_per_day) / (1024 * 1024)
+                bw_gb_mo = (bw_mb * 30) / 1024
+                bw_str = (f"{bw_mb:.0f} MB" if bw_mb < 1024
+                          else f"{bw_mb/1024:.1f} GB")
+                bw_mo_str = (f"{bw_gb_mo:.1f} GB" if bw_gb_mo < 1024
+                             else f"{bw_gb_mo/1024:.1f} TB")
+                lat = f"+{effective_ms:.1f}ms"
+                if cwnd_hit:
+                    lat += "*"
+                user_rows += f"""<tr>
+                  <td>{cr.config.name}</td>
+                  <td class="num">{bw_str}/day</td>
+                  <td class="num">{bw_mo_str}/mo</td>
+                  <td class="num">{lat}</td>
+                </tr>\n"""
+
+            tls_html += f"""
+  <h2>Your Environment</h2>
+  <p>Based on your inputs: <strong>{connections_per_day:,d} connections/day</strong>,
+  <strong>{rtt_ms:.0f}ms RTT</strong>. All values compared to {baseline_cr.config.name}.</p>
+  <table>
+    <tr><th>Configuration</th><th>Extra BW</th><th>Extra BW/mo</th><th>Latency</th></tr>
+    {user_rows}
+  </table>
 """
 
     # -- How to read ---------------------------------------------------------
@@ -408,11 +500,11 @@ small { color: #888; }
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>pqc-bench Report</title>
+<title>{report_title}</title>
 <style>{css}</style>
 </head>
 <body>
-  <h1>pqc-bench Report</h1>
+  <h1>{report_title}</h1>
   <div class="subtitle">{now}</div>
 
   <h2>Executive Summary</h2>

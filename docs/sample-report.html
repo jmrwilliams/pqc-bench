@@ -41,25 +41,25 @@ small { color: #888; }
 </head>
 <body>
   <h1>pqc-bench Report</h1>
-  <div class="subtitle">2026-12-20 00:31 UTC</div>
+  <div class="subtitle">2026-12-20 00:48 UTC</div>
 
   <h2>Executive Summary</h2>
-  <div class="summary"><p>Timing analysis: 10 tests &mdash; 7 passed, 0 warnings, 3 leaks detected. Hybrid key exchange (X25519MLKEM768) adds 2,264 bytes to the handshake and takes 41% longer than classical. Dropping the classical X25519 from the key exchange (PQ-only MLKEM768) saves almost nothing (-64 bytes). Full post-quantum (hybrid key exchange + ML-DSA-65 certificates) adds 15,772 bytes and 3.2ms. The server's response (15,656 bytes) exceeds the TCP initial congestion window (14,480 bytes), which means it won't fit in a single network burst. On a real network with latency, this adds an extra round trip to every new connection.</p></div>
+  <div class="summary"><p>Timing analysis: 10 tests &mdash; 7 passed, 0 warnings, 3 leaks detected. Hybrid key exchange (X25519MLKEM768) adds 2,264 bytes to the handshake and takes 49% longer than classical. Dropping the classical X25519 from the key exchange (PQ-only MLKEM768) saves almost nothing (-64 bytes). Full post-quantum (hybrid key exchange + ML-DSA-65 certificates) adds 15,771 bytes and 3.1ms. The server's response (15,656 bytes) exceeds the TCP initial congestion window (14,480 bytes), which means it won't fit in a single network burst. On a real network with latency, this adds an extra round trip to every new connection.</p></div>
 
   
   <h2>Timing Analysis</h2>
   
     <div class="result-card pass">
       <div class="verdict pass">✅ OpenSSL ML-KEM-768: PASS</div>
-      <div class="explanation">No timing leak was detected. The two input classes (Public key A and Public key B) took statistically the same time, with an average difference of 1.1 µs. This does not prove the code is constant-time — it means this test, at 500 samples on this machine, didn't find a difference.</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Public key A and Public key B) took statistically the same time, with an average difference of 198 ns. This does not prove the code is constant-time — it means this test, at 300 samples on this machine, didn't find a difference.</div>
       <table>
         <tr><th>Metric</th><th>Value</th></tr>
         <tr><td>Operation</td><td>ML-KEM-768 Encaps</td></tr>
-        <tr><td>Samples per class</td><td class="num">500</td></tr>
-        <tr><td>Public key A</td><td class="num">31.4 µs</td></tr>
-        <tr><td>Public key B</td><td class="num">30.3 µs</td></tr>
-        <tr><td>Mean difference</td><td class="num">1.1 µs</td></tr>
-        <tr><td>|t| statistic</td><td class="num">1.1</td></tr>
+        <tr><td>Samples per class</td><td class="num">300</td></tr>
+        <tr><td>Public key A</td><td class="num">26.7 µs</td></tr>
+        <tr><td>Public key B</td><td class="num">26.5 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">198 ns</td></tr>
+        <tr><td>|t| statistic</td><td class="num">1.2</td></tr>
         <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
         <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
         <tr><td>Measurement time</td><td class="num">0.0s</td></tr>
@@ -67,14 +67,46 @@ small { color: #888; }
     </div>
     <div class="result-card pass">
       <div class="verdict pass">✅ OpenSSL ML-KEM-768: PASS</div>
-      <div class="explanation">No timing leak was detected. The two input classes (Valid ciphertexts and Tampered ciphertexts) took statistically the same time, with an average difference of -735 ns. This does not prove the code is constant-time — it means this test, at 500 samples on this machine, didn't find a difference.</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Valid ciphertexts and Tampered ciphertexts) took statistically the same time, with an average difference of -344 ns. This does not prove the code is constant-time — it means this test, at 300 samples on this machine, didn't find a difference.</div>
       <table>
         <tr><th>Metric</th><th>Value</th></tr>
         <tr><td>Operation</td><td>ML-KEM-768 Decaps</td></tr>
-        <tr><td>Samples per class</td><td class="num">500</td></tr>
-        <tr><td>Valid ciphertexts</td><td class="num">46.4 µs</td></tr>
-        <tr><td>Tampered ciphertexts</td><td class="num">47.1 µs</td></tr>
-        <tr><td>Mean difference</td><td class="num">-735 ns</td></tr>
+        <tr><td>Samples per class</td><td class="num">300</td></tr>
+        <tr><td>Valid ciphertexts</td><td class="num">43.0 µs</td></tr>
+        <tr><td>Tampered ciphertexts</td><td class="num">43.3 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">-344 ns</td></tr>
+        <tr><td>|t| statistic</td><td class="num">0.4</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">0.0s</td></tr>
+      </table>
+    </div>
+    <div class="result-card pass">
+      <div class="verdict pass">✅ OpenSSL ML-KEM-1024: PASS</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Public key A and Public key B) took statistically the same time, with an average difference of -303 ns. This does not prove the code is constant-time — it means this test, at 300 samples on this machine, didn't find a difference.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>ML-KEM-1024 Encaps</td></tr>
+        <tr><td>Samples per class</td><td class="num">300</td></tr>
+        <tr><td>Public key A</td><td class="num">36.6 µs</td></tr>
+        <tr><td>Public key B</td><td class="num">36.9 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">-303 ns</td></tr>
+        <tr><td>|t| statistic</td><td class="num">0.7</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">0.0s</td></tr>
+      </table>
+    </div>
+    <div class="result-card pass">
+      <div class="verdict pass">✅ OpenSSL ML-KEM-1024: PASS</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Valid ciphertexts and Tampered ciphertexts) took statistically the same time, with an average difference of -543 ns. This does not prove the code is constant-time — it means this test, at 300 samples on this machine, didn't find a difference.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>ML-KEM-1024 Decaps</td></tr>
+        <tr><td>Samples per class</td><td class="num">300</td></tr>
+        <tr><td>Valid ciphertexts</td><td class="num">54.8 µs</td></tr>
+        <tr><td>Tampered ciphertexts</td><td class="num">55.3 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">-543 ns</td></tr>
         <tr><td>|t| statistic</td><td class="num">0.5</td></tr>
         <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
         <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
@@ -82,15 +114,15 @@ small { color: #888; }
       </table>
     </div>
     <div class="result-card pass">
-      <div class="verdict pass">✅ OpenSSL ML-KEM-1024: PASS</div>
-      <div class="explanation">No timing leak was detected. The two input classes (Public key A and Public key B) took statistically the same time, with an average difference of -2.4 µs. This does not prove the code is constant-time — it means this test, at 500 samples on this machine, didn't find a difference.</div>
+      <div class="verdict pass">✅ OpenSSL ML-DSA-44: PASS</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Fixed message and Random messages) took statistically the same time, with an average difference of 6.3 µs. This does not prove the code is constant-time — it means this test, at 300 samples on this machine, didn't find a difference.</div>
       <table>
         <tr><th>Metric</th><th>Value</th></tr>
-        <tr><td>Operation</td><td>ML-KEM-1024 Encaps</td></tr>
-        <tr><td>Samples per class</td><td class="num">500</td></tr>
-        <tr><td>Public key A</td><td class="num">48.1 µs</td></tr>
-        <tr><td>Public key B</td><td class="num">50.6 µs</td></tr>
-        <tr><td>Mean difference</td><td class="num">-2.4 µs</td></tr>
+        <tr><td>Operation</td><td>ML-DSA-44 Sign</td></tr>
+        <tr><td>Samples per class</td><td class="num">300</td></tr>
+        <tr><td>Fixed message</td><td class="num">134.3 µs</td></tr>
+        <tr><td>Random messages</td><td class="num">128.0 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">6.3 µs</td></tr>
         <tr><td>|t| statistic</td><td class="num">0.6</td></tr>
         <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
         <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
@@ -98,80 +130,48 @@ small { color: #888; }
       </table>
     </div>
     <div class="result-card pass">
-      <div class="verdict pass">✅ OpenSSL ML-KEM-1024: PASS</div>
-      <div class="explanation">No timing leak was detected. The two input classes (Valid ciphertexts and Tampered ciphertexts) took statistically the same time, with an average difference of -125 ns. This does not prove the code is constant-time — it means this test, at 500 samples on this machine, didn't find a difference.</div>
-      <table>
-        <tr><th>Metric</th><th>Value</th></tr>
-        <tr><td>Operation</td><td>ML-KEM-1024 Decaps</td></tr>
-        <tr><td>Samples per class</td><td class="num">500</td></tr>
-        <tr><td>Valid ciphertexts</td><td class="num">56.6 µs</td></tr>
-        <tr><td>Tampered ciphertexts</td><td class="num">56.7 µs</td></tr>
-        <tr><td>Mean difference</td><td class="num">-125 ns</td></tr>
-        <tr><td>|t| statistic</td><td class="num">0.1</td></tr>
-        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
-        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
-        <tr><td>Measurement time</td><td class="num">0.1s</td></tr>
-      </table>
-    </div>
-    <div class="result-card pass">
-      <div class="verdict pass">✅ OpenSSL ML-DSA-44: PASS</div>
-      <div class="explanation">No timing leak was detected. The two input classes (Fixed message and Random messages) took statistically the same time, with an average difference of 4.8 µs. This does not prove the code is constant-time — it means this test, at 500 samples on this machine, didn't find a difference.</div>
-      <table>
-        <tr><th>Metric</th><th>Value</th></tr>
-        <tr><td>Operation</td><td>ML-DSA-44 Sign</td></tr>
-        <tr><td>Samples per class</td><td class="num">500</td></tr>
-        <tr><td>Fixed message</td><td class="num">126.8 µs</td></tr>
-        <tr><td>Random messages</td><td class="num">122.0 µs</td></tr>
-        <tr><td>Mean difference</td><td class="num">4.8 µs</td></tr>
-        <tr><td>|t| statistic</td><td class="num">0.8</td></tr>
-        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
-        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
-        <tr><td>Measurement time</td><td class="num">0.1s</td></tr>
-      </table>
-    </div>
-    <div class="result-card pass">
       <div class="verdict pass">✅ OpenSSL ML-DSA-65: PASS</div>
-      <div class="explanation">No timing leak was detected. The two input classes (Fixed message and Random messages) took statistically the same time, with an average difference of -11.0 µs. This does not prove the code is constant-time — it means this test, at 500 samples on this machine, didn't find a difference.</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Fixed message and Random messages) took statistically the same time, with an average difference of -22.6 µs. This does not prove the code is constant-time — it means this test, at 300 samples on this machine, didn't find a difference.</div>
       <table>
         <tr><th>Metric</th><th>Value</th></tr>
         <tr><td>Operation</td><td>ML-DSA-65 Sign</td></tr>
-        <tr><td>Samples per class</td><td class="num">500</td></tr>
-        <tr><td>Fixed message</td><td class="num">195.7 µs</td></tr>
-        <tr><td>Random messages</td><td class="num">206.7 µs</td></tr>
-        <tr><td>Mean difference</td><td class="num">-11.0 µs</td></tr>
+        <tr><td>Samples per class</td><td class="num">300</td></tr>
+        <tr><td>Fixed message</td><td class="num">178.2 µs</td></tr>
+        <tr><td>Random messages</td><td class="num">200.8 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">-22.6 µs</td></tr>
         <tr><td>|t| statistic</td><td class="num">1.1</td></tr>
+        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
+        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
+        <tr><td>Measurement time</td><td class="num">0.1s</td></tr>
+      </table>
+    </div>
+    <div class="result-card pass">
+      <div class="verdict pass">✅ OpenSSL ML-DSA-87: PASS</div>
+      <div class="explanation">No timing leak was detected. The two input classes (Fixed message and Random messages) took statistically the same time, with an average difference of 22.2 µs. This does not prove the code is constant-time — it means this test, at 300 samples on this machine, didn't find a difference.</div>
+      <table>
+        <tr><th>Metric</th><th>Value</th></tr>
+        <tr><td>Operation</td><td>ML-DSA-87 Sign</td></tr>
+        <tr><td>Samples per class</td><td class="num">300</td></tr>
+        <tr><td>Fixed message</td><td class="num">277.0 µs</td></tr>
+        <tr><td>Random messages</td><td class="num">254.8 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">22.2 µs</td></tr>
+        <tr><td>|t| statistic</td><td class="num">1.5</td></tr>
         <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
         <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
         <tr><td>Measurement time</td><td class="num">0.2s</td></tr>
       </table>
     </div>
-    <div class="result-card pass">
-      <div class="verdict pass">✅ OpenSSL ML-DSA-87: PASS</div>
-      <div class="explanation">No timing leak was detected. The two input classes (Fixed message and Random messages) took statistically the same time, with an average difference of 25.6 µs. This does not prove the code is constant-time — it means this test, at 500 samples on this machine, didn't find a difference.</div>
-      <table>
-        <tr><th>Metric</th><th>Value</th></tr>
-        <tr><td>Operation</td><td>ML-DSA-87 Sign</td></tr>
-        <tr><td>Samples per class</td><td class="num">500</td></tr>
-        <tr><td>Fixed message</td><td class="num">273.6 µs</td></tr>
-        <tr><td>Random messages</td><td class="num">247.9 µs</td></tr>
-        <tr><td>Mean difference</td><td class="num">25.6 µs</td></tr>
-        <tr><td>|t| statistic</td><td class="num">2.1</td></tr>
-        <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
-        <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
-        <tr><td>Measurement time</td><td class="num">0.3s</td></tr>
-      </table>
-    </div>
     <div class="result-card fail">
       <div class="verdict fail">❌ OpenSSL ML-DSA-44: FAIL</div>
-      <div class="explanation">A timing leak was detected. Valid signatures took 31.4 µs on average, while Invalid signatures took 3.0 µs — a difference of 28.4 µs (90.5%). The statistical confidence is |t| = 44.9, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.</div>
+      <div class="explanation">A timing leak was detected. Valid signatures took 29.7 µs on average, while Invalid signatures took 2.9 µs — a difference of 26.8 µs (90.3%). The statistical confidence is |t| = 447.7, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.</div>
       <table>
         <tr><th>Metric</th><th>Value</th></tr>
         <tr><td>Operation</td><td>ML-DSA-44 Verify</td></tr>
-        <tr><td>Samples per class</td><td class="num">500</td></tr>
-        <tr><td>Valid signatures</td><td class="num">31.4 µs</td></tr>
-        <tr><td>Invalid signatures</td><td class="num">3.0 µs</td></tr>
-        <tr><td>Mean difference</td><td class="num">28.4 µs</td></tr>
-        <tr><td>|t| statistic</td><td class="num">44.9</td></tr>
+        <tr><td>Samples per class</td><td class="num">300</td></tr>
+        <tr><td>Valid signatures</td><td class="num">29.7 µs</td></tr>
+        <tr><td>Invalid signatures</td><td class="num">2.9 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">26.8 µs</td></tr>
+        <tr><td>|t| statistic</td><td class="num">447.7</td></tr>
         <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
         <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
         <tr><td>Measurement time</td><td class="num">0.1s</td></tr>
@@ -179,34 +179,34 @@ small { color: #888; }
     </div>
     <div class="result-card fail">
       <div class="verdict fail">❌ OpenSSL ML-DSA-65: FAIL</div>
-      <div class="explanation">A timing leak was detected. Valid signatures took 50.8 µs on average, while Invalid signatures took 3.7 µs — a difference of 47.0 µs (92.7%). The statistical confidence is |t| = 44.4, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.</div>
+      <div class="explanation">A timing leak was detected. Valid signatures took 51.0 µs on average, while Invalid signatures took 3.8 µs — a difference of 47.2 µs (92.6%). The statistical confidence is |t| = 39.0, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.</div>
       <table>
         <tr><th>Metric</th><th>Value</th></tr>
         <tr><td>Operation</td><td>ML-DSA-65 Verify</td></tr>
-        <tr><td>Samples per class</td><td class="num">500</td></tr>
-        <tr><td>Valid signatures</td><td class="num">50.8 µs</td></tr>
-        <tr><td>Invalid signatures</td><td class="num">3.7 µs</td></tr>
-        <tr><td>Mean difference</td><td class="num">47.0 µs</td></tr>
-        <tr><td>|t| statistic</td><td class="num">44.4</td></tr>
+        <tr><td>Samples per class</td><td class="num">300</td></tr>
+        <tr><td>Valid signatures</td><td class="num">51.0 µs</td></tr>
+        <tr><td>Invalid signatures</td><td class="num">3.8 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">47.2 µs</td></tr>
+        <tr><td>|t| statistic</td><td class="num">39.0</td></tr>
         <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
         <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
-        <tr><td>Measurement time</td><td class="num">0.2s</td></tr>
+        <tr><td>Measurement time</td><td class="num">0.1s</td></tr>
       </table>
     </div>
     <div class="result-card fail">
       <div class="verdict fail">❌ OpenSSL ML-DSA-87: FAIL</div>
-      <div class="explanation">A timing leak was detected. Valid signatures took 88.4 µs on average, while Invalid signatures took 4.1 µs — a difference of 84.3 µs (95.3%). The statistical confidence is |t| = 53.4, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.</div>
+      <div class="explanation">A timing leak was detected. Valid signatures took 87.1 µs on average, while Invalid signatures took 3.9 µs — a difference of 83.2 µs (95.5%). The statistical confidence is |t| = 38.7, well above the detection threshold of 10.0. This means an attacker could distinguish the two cases by measuring timing.</div>
       <table>
         <tr><th>Metric</th><th>Value</th></tr>
         <tr><td>Operation</td><td>ML-DSA-87 Verify</td></tr>
-        <tr><td>Samples per class</td><td class="num">500</td></tr>
-        <tr><td>Valid signatures</td><td class="num">88.4 µs</td></tr>
-        <tr><td>Invalid signatures</td><td class="num">4.1 µs</td></tr>
-        <tr><td>Mean difference</td><td class="num">84.3 µs</td></tr>
-        <tr><td>|t| statistic</td><td class="num">53.4</td></tr>
+        <tr><td>Samples per class</td><td class="num">300</td></tr>
+        <tr><td>Valid signatures</td><td class="num">87.1 µs</td></tr>
+        <tr><td>Invalid signatures</td><td class="num">3.9 µs</td></tr>
+        <tr><td>Mean difference</td><td class="num">83.2 µs</td></tr>
+        <tr><td>|t| statistic</td><td class="num">38.7</td></tr>
         <tr><td>Pass threshold</td><td class="num">&lt; 4.5</td></tr>
         <tr><td>Fail threshold</td><td class="num">&ge; 10.0</td></tr>
-        <tr><td>Measurement time</td><td class="num">0.3s</td></tr>
+        <tr><td>Measurement time</td><td class="num">0.2s</td></tr>
       </table>
     </div>
 
@@ -223,29 +223,29 @@ small { color: #888; }
           <td class="num">0.7</td>
           <td class="num">1.3</td>
           <td class="num">315</td>
-          <td class="num">1,060</td>
-          <td class="num">1,375</td>
+          <td class="num">1,061</td>
+          <td class="num">1,376</td>
         </tr>
 <tr>
-          <td>X25519 + RSA-2048<br><small>+0.6ms / +993B</small></td>
-          <td class="num">1.3</td>
-          <td class="num">3.3</td>
+          <td>X25519 + RSA-2048<br><small>+0.4ms / +992B</small></td>
+          <td class="num">1.1</td>
+          <td class="num">1.7</td>
           <td class="num">315</td>
           <td class="num">2,053</td>
           <td class="num">2,368</td>
         </tr>
 <tr>
-          <td>X25519 + RSA-3072<br><small>+1.8ms / +1,633B</small></td>
-          <td class="num">2.5</td>
-          <td class="num">4.7</td>
+          <td>X25519 + RSA-3072<br><small>+1.5ms / +1,632B</small></td>
+          <td class="num">2.1</td>
+          <td class="num">4.5</td>
           <td class="num">315</td>
           <td class="num">2,693</td>
           <td class="num">3,008</td>
         </tr>
 <tr>
-          <td>X25519 + RSA-4096<br><small>+3.5ms / +2,273B</small></td>
-          <td class="num">4.2</td>
-          <td class="num">7.2</td>
+          <td>X25519 + RSA-4096<br><small>+2.6ms / +2,272B</small></td>
+          <td class="num">3.3</td>
+          <td class="num">5.7</td>
           <td class="num">315</td>
           <td class="num">3,333</td>
           <td class="num">3,648</td>
@@ -253,39 +253,39 @@ small { color: #888; }
 <tr>
           <td>X25519MLKEM768 + ECDSA<br><small>+0.3ms / +2,264B</small></td>
           <td class="num">1.0</td>
-          <td class="num">2.4</td>
+          <td class="num">1.8</td>
           <td class="num">1,491</td>
-          <td class="num">2,148</td>
-          <td class="num">3,639</td>
+          <td class="num">2,149</td>
+          <td class="num">3,640</td>
         </tr>
 <tr>
           <td>MLKEM768 + ECDSA<br><small>+0.1ms / +2,200B</small></td>
           <td class="num">0.8</td>
-          <td class="num">2.0</td>
+          <td class="num">1.3</td>
           <td class="num">1,459</td>
-          <td class="num">2,116</td>
-          <td class="num">3,575</td>
+          <td class="num">2,117</td>
+          <td class="num">3,576</td>
         </tr>
 <tr class="warn">
-          <td>X25519 + ML-DSA-65<br><small>+2.7ms / +13,508B</small></td>
+          <td>X25519 + ML-DSA-65<br><small>+2.7ms / +13,507B</small></td>
           <td class="num">3.4</td>
-          <td class="num">8.6</td>
+          <td class="num">7.8</td>
           <td class="num">315</td>
           <td class="num">14,568</td>
           <td class="num">14,883</td>
         </tr>
 <tr class="warn">
-          <td>X25519MLKEM768 + ML-DSA-65<br><small>+3.2ms / +15,772B</small></td>
-          <td class="num">3.9</td>
-          <td class="num">9.6</td>
+          <td>X25519MLKEM768 + ML-DSA-65<br><small>+3.1ms / +15,771B</small></td>
+          <td class="num">3.7</td>
+          <td class="num">8.6</td>
           <td class="num">1,491</td>
           <td class="num">15,656</td>
           <td class="num">17,147</td>
         </tr>
 <tr class="warn">
-          <td>MLKEM768 + ML-DSA-65<br><small>+3.2ms / +15,708B</small></td>
-          <td class="num">3.9</td>
-          <td class="num">10.3</td>
+          <td>MLKEM768 + ML-DSA-65<br><small>+3.0ms / +15,707B</small></td>
+          <td class="num">3.7</td>
+          <td class="num">9.9</td>
           <td class="num">1,459</td>
           <td class="num">15,624</td>
           <td class="num">17,083</td>
@@ -313,7 +313,7 @@ small { color: #888; }
               <td class="num">22 MB/day</td>
               <td class="num">0.6 GB/mo</td>
               <td class="num">+0.3ms</td>
-              <td class="num">29%</td>
+              <td class="num">33%</td>
             </tr>
 <tr>
               <td>Small service</td>
@@ -322,7 +322,7 @@ small { color: #888; }
               <td class="num">21 MB/day</td>
               <td class="num">0.6 GB/mo</td>
               <td class="num">+0.1ms</td>
-              <td class="num">10%</td>
+              <td class="num">13%</td>
             </tr>
 <tr>
               <td>Small service</td>
@@ -331,7 +331,7 @@ small { color: #888; }
               <td class="num">129 MB/day</td>
               <td class="num">3.8 GB/mo</td>
               <td class="num">+52.7ms*</td>
-              <td class="num">79%</td>
+              <td class="num">80%</td>
             </tr>
 <tr>
               <td>Small service</td>
@@ -339,7 +339,7 @@ small { color: #888; }
               <td>X25519MLKEM768 + ML-DSA-65</td>
               <td class="num">150 MB/day</td>
               <td class="num">4.4 GB/mo</td>
-              <td class="num">+53.2ms*</td>
+              <td class="num">+53.1ms*</td>
               <td class="num">82%</td>
             </tr>
 <tr>
@@ -348,7 +348,7 @@ small { color: #888; }
               <td>MLKEM768 + ML-DSA-65</td>
               <td class="num">150 MB/day</td>
               <td class="num">4.4 GB/mo</td>
-              <td class="num">+53.2ms*</td>
+              <td class="num">+53.0ms*</td>
               <td class="num">82%</td>
             </tr>
 <tr>
@@ -358,7 +358,7 @@ small { color: #888; }
               <td class="num">2159 MB/day</td>
               <td class="num">63.3 GB/mo</td>
               <td class="num">+0.3ms</td>
-              <td class="num">29%</td>
+              <td class="num">33%</td>
             </tr>
 <tr>
               <td>Medium service</td>
@@ -367,33 +367,33 @@ small { color: #888; }
               <td class="num">2098 MB/day</td>
               <td class="num">61.5 GB/mo</td>
               <td class="num">+0.1ms</td>
-              <td class="num">10%</td>
+              <td class="num">13%</td>
             </tr>
 <tr>
               <td>Medium service</td>
               <td>1,000,000</td>
               <td>X25519 + ML-DSA-65</td>
-              <td class="num">12882 MB/day</td>
+              <td class="num">12881 MB/day</td>
               <td class="num">377.4 GB/mo</td>
               <td class="num">+52.7ms*</td>
-              <td class="num">79%</td>
+              <td class="num">80%</td>
             </tr>
 <tr>
               <td>Medium service</td>
               <td>1,000,000</td>
               <td>X25519MLKEM768 + ML-DSA-65</td>
-              <td class="num">15041 MB/day</td>
-              <td class="num">440.7 GB/mo</td>
-              <td class="num">+53.2ms*</td>
+              <td class="num">15040 MB/day</td>
+              <td class="num">440.6 GB/mo</td>
+              <td class="num">+53.1ms*</td>
               <td class="num">82%</td>
             </tr>
 <tr>
               <td>Medium service</td>
               <td>1,000,000</td>
               <td>MLKEM768 + ML-DSA-65</td>
-              <td class="num">14980 MB/day</td>
-              <td class="num">438.9 GB/mo</td>
-              <td class="num">+53.2ms*</td>
+              <td class="num">14979 MB/day</td>
+              <td class="num">438.8 GB/mo</td>
+              <td class="num">+53.0ms*</td>
               <td class="num">82%</td>
             </tr>
 <tr>
@@ -403,7 +403,7 @@ small { color: #888; }
               <td class="num">215912 MB/day</td>
               <td class="num">6.2 TB/mo</td>
               <td class="num">+0.3ms</td>
-              <td class="num">29%</td>
+              <td class="num">33%</td>
             </tr>
 <tr>
               <td>Large service</td>
@@ -412,33 +412,33 @@ small { color: #888; }
               <td class="num">209808 MB/day</td>
               <td class="num">6.0 TB/mo</td>
               <td class="num">+0.1ms</td>
-              <td class="num">10%</td>
+              <td class="num">13%</td>
             </tr>
 <tr>
               <td>Large service</td>
               <td>100,000,000</td>
               <td>X25519 + ML-DSA-65</td>
-              <td class="num">1288223 MB/day</td>
+              <td class="num">1288128 MB/day</td>
               <td class="num">36.9 TB/mo</td>
               <td class="num">+52.7ms*</td>
-              <td class="num">79%</td>
+              <td class="num">80%</td>
             </tr>
 <tr>
               <td>Large service</td>
               <td>100,000,000</td>
               <td>X25519MLKEM768 + ML-DSA-65</td>
-              <td class="num">1504135 MB/day</td>
+              <td class="num">1504040 MB/day</td>
               <td class="num">43.0 TB/mo</td>
-              <td class="num">+53.2ms*</td>
+              <td class="num">+53.1ms*</td>
               <td class="num">82%</td>
             </tr>
 <tr>
               <td>Large service</td>
               <td>100,000,000</td>
               <td>MLKEM768 + ML-DSA-65</td>
-              <td class="num">1498032 MB/day</td>
+              <td class="num">1497936 MB/day</td>
               <td class="num">42.9 TB/mo</td>
-              <td class="num">+53.2ms*</td>
+              <td class="num">+53.0ms*</td>
               <td class="num">82%</td>
             </tr>
 
