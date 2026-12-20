@@ -1,16 +1,8 @@
 # pqc-bench
 
-Benchmark post-quantum cryptography on your machine. Measures timing side-channels and TLS handshake costs.
+Adversarial testing and benchmarking for post-quantum cryptography. Probe TLS endpoints, test implementations for timing leaks, benchmark handshake costs.
 
 ## Install
-
-**Option A: pip** (not yet published to PyPI)
-
-```bash
-pip install pqc-bench
-```
-
-**Option B: Clone and run with uv**
 
 ```bash
 git clone https://github.com/jmrwilliams/pqc-bench.git
@@ -19,13 +11,77 @@ uv python install 3.15
 uv sync --extra test
 ```
 
-## Run
+## What you can do
+
+### Probe a TLS endpoint
+
+Find out what a server actually negotiates — not what a scanner says it supports.
 
 ```bash
-pqc-bench report --html report.html
+pqc-bench probe --lab            # test against local OpenSSL (no network)
+pqc-bench probe target:443 --scope scope.yaml   # test a real endpoint
 ```
 
-Customize for your environment:
+Runs 8 tests against each target:
+
+```
+pqc-bench probe — lab (MemoryBIO)
+
+  ✅ group_negotiation         6/8 groups negotiated successfully
+  ✅ hrr                       Server accepted X25519 without HRR (openssl#34325)
+  ✅ split_clienthello         Split + padded ClientHello completed
+  ✅ modulus_check             Server correctly rejected invalid ML-KEM key
+  ✅ wrong_length              Truncated: rejected, All-zero: rejected
+  ⚠ p256_ca_detection         P-256 keys detected in 2 certificate(s)
+  ✅ flight_size               S→C: 2,134 bytes, C→S: 1,413 bytes
+  ✅ tls12_fallback            TLS 1.2 handshake completed successfully
+
+  7 passed, 0 failed, 1 flagged
+  This is a capability statement — the server can negotiate these configurations,
+  not that it always will.
+```
+
+Each test targets a specific way PQC migration silently fails:
+
+| Test | What it catches |
+|------|----------------|
+| Group negotiation | Which key exchange groups the server actually supports (not just advertises) |
+| HelloRetryRequest | Server silently accepting classical when it should prefer hybrid ([openssl#34325](https://github.com/openssl/openssl/issues/34325)) |
+| Split ClientHello | Middleboxes or servers that break on large ClientHellos ([tldr.fail](https://tldr.fail)) |
+| Modulus check | Missing FIPS 203 input validation (accepts ML-KEM keys with coefficients ≥ q) |
+| Wrong-length key share | Missing RFC 8446 length checks |
+| P-256 CA detection | P-256 CA keys in the cert chain (Chrome/Edge distrust these March 2027) |
+| Flight size | Server response exceeds TCP initial congestion window (14,480 bytes) |
+| TLS 1.2 fallback | Endpoint still accepts TLS 1.2 (structural path to classical key exchange) |
+
+Output: terminal summary, HTML report (`--html`), CycloneDX-compatible JSON (`--json`) for integration with CBOM tools.
+
+### Test for timing leaks
+
+Point it at a PQC library and find out if it leaks secret information through timing.
+
+```bash
+pqc-bench timing                              # test OpenSSL (12 built-in tests)
+pqc-bench timing --suite all --html report.html   # all suites with HTML report
+pqc-bench timing --custom my_test.py          # test your own library
+```
+
+12 built-in tests across ML-KEM and ML-DSA, plus a calibration suite. See the [timing guide](docs/timing-guide.md).
+
+### Benchmark TLS handshake costs
+
+Measure what PQC costs in real TLS 1.3 handshakes. 9 configurations from classical through hybrid to PQ-only.
+
+```bash
+pqc-bench tls                                 # quick benchmark
+pqc-bench tls -n 2000 --html report.html      # more samples, HTML report
+```
+
+See the [TLS guide](docs/tls-guide.md).
+
+### Combined report
+
+Run everything and produce one report customized to your environment:
 
 ```bash
 pqc-bench report --html report.html \
@@ -38,127 +94,73 @@ pqc-bench report --html report.html \
   --sensitivity-years 10
 ```
 
-This runs both the timing analysis and TLS benchmarks, then produces a combined HTML report:
-
-```
-Running timing analysis (5000 samples per class)...
-
-  OpenSSL ML-KEM  (key exchange)
-  ✅ PASS  ML-KEM-768 Decaps     (40µs vs 40µs)
-  ✅ PASS  ML-KEM-1024 Decaps    (56µs vs 56µs)
-
-  OpenSSL ML-DSA  (digital signatures)
-  ✅ PASS  ML-DSA-44 Sign        (122µs vs 122µs)
-  ✅ PASS  ML-DSA-65 Sign        (195µs vs 196µs)
-
-Running TLS 1.3 handshake benchmark (5000 handshakes per config)...
-
-  Configuration                        p50       p95     C→S     S→C   Total
-  --------------------------------------------------------------------------
-  X25519 + ECDSA                     0.9ms     2.0ms    315B  1,062B  1,377B
-  X25519MLKEM768 + ECDSA             1.2ms     2.4ms  1,491B  2,150B  3,641B
-  X25519MLKEM768 + ML-DSA-65         4.6ms    10.2ms  1,491B 15,656B 17,147B ⚠
-
-  ⚠ X25519MLKEM768 + ML-DSA-65: server sends 15,656 bytes, which exceeds the
-    TCP initial congestion window (14,480 bytes). This adds an extra round trip.
-
-HTML report: report.html
-```
-
-## What you get
-
-**Timing analysis** tests PQC libraries for timing side-channel leaks. It runs cryptographic operations thousands of times with two types of input and checks whether the timing differs. Each test reports PASS, WARN, or FAIL with statistical confidence based on Welch's t-test.
-
-**TLS benchmarks** measure handshake latency and bytes on the wire for 9 configurations covering classical, hybrid, and fully post-quantum TLS 1.3. The report includes scale projections showing the bandwidth and latency impact at 10K, 1M, and 100M connections per day.
-
-[See a sample report](docs/sample-report.html)
-
 ## Environment options
 
-Describe your setup and the report gives you projections specific to it:
+Customize the report for your setup:
 
 | Option | What it does | Example |
 |--------|-------------|---------|
-| `--label TEXT` | Names the report (shows in header) | `--label "Prod API"` |
-| `--connections N` | Your daily connection volume | `--connections 500000` |
-| `--rtt MS` | Your network round-trip time (default: 50ms) | `--rtt 20` |
-| `--resumption-rate 0-1` | TLS session resumption rate. 0.7 = 70% of connections skip full handshake | `--resumption-rate 0.7` |
-| `--pqc-client-pct 0-100` | % of clients that support PQC. Rest fall back to classical | `--pqc-client-pct 60` |
-| `--egress-cost $/GB` | Cloud egress price. Turns bandwidth into $/year | `--egress-cost 0.09` |
-| `--sensitivity-years N` | How long your data must stay secret. Frames "harvest now, decrypt later" urgency | `--sensitivity-years 25` |
-| `--peak-cps N` | Peak new connections/second. Checks if your CPU can handle PQC at peak | `--peak-cps 500` |
-| `--chain-depth N` | Certificates in server chain (default: 2). More = more bytes with PQC certs | `--chain-depth 3` |
-| `--baseline TEXT` | Compare against this config instead of ECDSA | `--baseline "RSA-4096"` |
+| `--label TEXT` | Names the report | `--label "Prod API"` |
+| `--connections N` | Daily connection volume | `--connections 500000` |
+| `--rtt MS` | Network round-trip time (default: 50ms) | `--rtt 20` |
+| `--resumption-rate 0-1` | TLS session resumption rate | `--resumption-rate 0.7` |
+| `--pqc-client-pct 0-100` | % of clients that support PQC | `--pqc-client-pct 60` |
+| `--egress-cost $/GB` | Cloud egress price → $/year | `--egress-cost 0.09` |
+| `--sensitivity-years N` | Data confidentiality window | `--sensitivity-years 25` |
+| `--peak-cps N` | Peak connections/second | `--peak-cps 500` |
+| `--baseline TEXT` | Baseline config to compare against | `--baseline "RSA-4096"` |
 
-Without these options, the report uses generic presets (10K/1M/100M connections, 50ms RTT). With them, it shows your actual numbers: "360,000 full PQC handshakes/day, 777 MB extra bandwidth, $25/year in egress."
-
-## Individual commands
-
-For more control, run each benchmark separately:
-
-```bash
-# Timing analysis only
-pqc-bench timing                              # test OpenSSL ML-KEM and ML-DSA
-pqc-bench timing --suite all -n 50000         # all suites, more samples
-pqc-bench timing --html report.html           # HTML report
-
-# TLS benchmarks only
-pqc-bench tls                                 # 500 handshakes per config
-pqc-bench tls -n 2000 --html report.html      # more samples, HTML report
-pqc-bench tls --json data.json                # machine-readable output
-```
-
-See the [timing guide](docs/timing-guide.md) and [TLS guide](docs/tls-guide.md) for details on methodology, how to read results, and limitations.
-
-## Custom tests
+## Custom timing tests
 
 Test any PQC library with Python bindings:
 
 ```bash
-pqc-bench timing --custom-template > my_test.py   # get a template
-# edit my_test.py — fill in setup, make_class_a, make_class_b, operation
-pqc-bench timing --custom my_test.py --html my_report.html
+pqc-bench timing --custom-template > my_test.py
+# edit it, then:
+pqc-bench timing --custom my_test.py --html report.html
 ```
 
 A working example is in [examples/test_my_library.py](examples/test_my_library.py).
 
-## What's tested
+## Authorization
 
-### Timing analysis
+`probe` refuses to connect to any target not in an explicit scope file. For in-process testing (`--lab`), no scope file is needed. For real endpoints:
 
-| Algorithm | Operation | Tests | What it checks |
-|-----------|-----------|-------|----------------|
-| ML-KEM-768 | Encaps + Decaps | 2 | Does key exchange leak whether a ciphertext is valid? |
-| ML-KEM-1024 | Encaps + Decaps | 2 | Same, at higher security level |
-| ML-DSA-44 | Sign + Verify | 2 | Does signing leak message content? Does verify leak validity? |
-| ML-DSA-65 | Sign + Verify | 2 | Same, at higher security level |
-| ML-DSA-87 | Sign + Verify | 2 | Same, at highest security level |
-| Calibration | Leaky + Safe compare | 2 | Is the measurement harness working? |
+```yaml
+# scope.yaml
+allow:
+  - "myserver.example.com:443"
+  - "10.0.0.0/8"
+```
 
-The library tested is OpenSSL via [pyca/cryptography](https://cryptography.io/).
+```bash
+pqc-bench probe myserver.example.com:443 --scope scope.yaml
+```
 
-### TLS configurations
-
-| Configuration | Key exchange | Certificates | What it represents |
-|--------------|-------------|-------------|-------------------|
-| X25519 + ECDSA | Classical | ECDSA P-256 | Baseline — what most websites use today |
-| X25519 + RSA-2048 | Classical | RSA-2048 | Common enterprise minimum |
-| X25519 + RSA-3072 | Classical | RSA-3072 | NIST 112-bit security equivalent |
-| X25519 + RSA-4096 | Classical | RSA-4096 | High-security environments |
-| X25519MLKEM768 + ECDSA | Hybrid | ECDSA P-256 | What Chrome/Firefox negotiate today |
-| MLKEM768 + ECDSA | PQ-only | ECDSA P-256 | PQ key exchange, no classical fallback |
-| X25519 + ML-DSA-65 | Classical | ML-DSA-65 | Classical kex with PQ certificates |
-| X25519MLKEM768 + ML-DSA-65 | Hybrid | ML-DSA-65 | Full PQ: hybrid kex + PQ certs |
-| MLKEM768 + ML-DSA-65 | PQ-only | ML-DSA-65 | Everything PQ, no classical at all |
-
-The project also includes readable Python implementations of ML-KEM (FIPS 203), validated against NIST test vectors. These are educational — not constant-time, not for production use.
+This is the line between a security tool and an attack tool.
 
 ## Documentation
 
-- [Timing guide](docs/timing-guide.md) — methodology, how to read results, limitations
-- [TLS guide](docs/tls-guide.md) — configurations, byte counts, scale projections, measurement approach
+- [Timing guide](docs/timing-guide.md) — 12 tests, methodology, how to read results
+- [TLS guide](docs/tls-guide.md) — 9 configurations, byte counts, scale projections
 - [Design decisions](docs/decisions.md) — why the tool is built the way it is
-- [Sample report](docs/sample-report.html) — combined HTML output
+- [Contributing](CONTRIBUTING.md) — how to contribute, DCO sign-off
+- [Security](SECURITY.md) — responsible disclosure
+
+## Architecture
+
+```
+src/pqc_bench/
+    engine/     Adversarial TLS 1.3 protocol engine (byte-level handshake construction)
+    probe/      Endpoint capability and conformance testing
+    timing/     Timing side-channel harness
+    tls/        TLS handshake benchmarks
+    mlkem/      ML-KEM reference implementation (FIPS 203, educational)
+    report.py   Combined report generation
+    cli.py      CLI entry point
+```
+
+The adversarial engine constructs TLS handshake messages byte by byte, so tests can send malformed inputs and control packet segmentation. It uses the ML-KEM reference for input crafting and pyca/cryptography for the TLS key schedule.
 
 ## License
 
