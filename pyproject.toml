@@ -24,6 +24,7 @@ test = [
     "pytest>=8.0,<9",
     "hypothesis>=6.100,<7",
     "cryptography>=49.0,<53",
+    "pyyaml>=6.0,<7",
 ]
 timing = [
     "scipy>=1.14,<2",

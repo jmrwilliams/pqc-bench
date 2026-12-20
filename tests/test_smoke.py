@@ -18,6 +18,7 @@ def test_package_imports():
     import pqc_bench.mldsa
     import pqc_bench.timing
     import pqc_bench.tls
+    import pqc_bench.engine
     import pqc_bench.vectors
 
     assert pqc_bench.__version__
