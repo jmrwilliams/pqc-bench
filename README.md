@@ -30,15 +30,15 @@ pqc-bench probe — lab (MemoryBIO)
   ✅ group_negotiation         8/8 groups negotiated successfully
   ✅ hrr                       Server accepted X25519 without HRR (openssl#34325)
   ✅ split_clienthello         Split + padded ClientHello completed
-  ✅ modulus_check             Server correctly rejected invalid ML-KEM key
+  ✅ modulus_check             Server correctly rejected invalid ML-KEM key (coefficient >= q)
   ✅ wrong_length              Truncated: rejected, All-zero: rejected
-  ⚠ p256_ca_detection         P-256 keys detected in 2 certificate(s)
-  ✅ flight_size               S→C: 2,134 bytes, C→S: 1,413 bytes
+  ⚠️ p256_ca_detection         P-256 keys detected in 2 certificate(s)
+  ✅ flight_size               S→C: 2,318 bytes, C→S: 1,413 bytes
   ✅ tls12_fallback            TLS 1.2 handshake completed successfully
 
-  7 passed, 0 failed, 1 flagged
-  This is a capability statement — the server can negotiate these configurations,
-  not that it always will.
+  7 passed, 0 failed, 1 flagged — 8 tests
+
+  This is a capability statement — the server can negotiate these configurations, not that it always will.
 ```
 
 Each test targets a specific way PQC migration silently fails:
@@ -83,7 +83,14 @@ And what a broken implementation looks like (this one is broken on purpose, in `
          are not covered by the comparison: bytes 1056-1087.
 ```
 
-`assure client` is the black-box version: pqc-bench acts as the TLS server and sends your client a ciphertext modified so that it still decrypts to the same message. A correct client notices and the handshake fails; a client that skips the byte finishes the handshake. See the [assure guide](docs/assure-guide.md).
+`assure client` is the black-box version: pqc-bench acts as the TLS server and sends your client a ciphertext modified so that it still decrypts to the same message. A correct client notices and the handshake fails; a client that skips the byte finishes the handshake. Against the real wolfSSL 5.9.1 client it finds the AVX2 bug over the wire, with no access to wolfSSL's code:
+
+```
+❌ FAIL   external TLS client via 127.0.0.1:19501 (MLKEM1024)
+         The client accepted a modified ciphertext. At least 32 bytes (2.0% of the ciphertext) are not covered by the comparison: bytes 1536-1567. (1568 of 1568 ciphertext bytes tested)
+```
+
+Go, BoringSSL, Chrome, OpenSSL and wolfSSL 5.9.2 and later pass. Versions and how to rerun them are in [`interop/`](interop/README.md). See the [assure guide](docs/assure-guide.md).
 
 ### Test for timing leaks
 

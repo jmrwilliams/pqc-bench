@@ -92,22 +92,29 @@ pqc-bench assure client --listen 127.0.0.1:4433 --write-ca ca.pem
 With `--listen`, point your client at the printed address and have it connect repeatedly. The tool tells you how many connections it needs:
 
 ```
-Listening on 127.0.0.1:62483 for a TLS 1.3 client offering X25519MLKEM768.
-The client must connect up to 66 times: 1 unmodified handshake first, then one per tested byte (64), then 1 more at the end.
+Listening on 127.0.0.1:4433 for a TLS 1.3 client offering X25519MLKEM768.
+The client must connect at least 66 times: 1 unmodified handshake first, then one per tested byte (64), then 1 more at the end. A connection the client closes without answering is retried, so keep it connecting until a result is printed.
 Test CA certificate written to ca.pem; make the client trust it, or have it skip certificate verification.
-Waiting up to 20s for each connection.
+Waiting up to 120s for each connection.
 ```
 
-A loop in a shell script is enough:
+A loop in a shell script is enough. Make it run a little longer than the number printed; extra connections after the sweep just get refused:
 
 ```bash
 # bash
-for i in $(seq 1 66); do openssl s_client -connect 127.0.0.1:4433 -groups X25519MLKEM768 </dev/null >/dev/null 2>&1; done
+for i in $(seq 1 100); do openssl s_client -connect 127.0.0.1:4433 -groups X25519MLKEM768 </dev/null >/dev/null 2>&1; done
 ```
 ```powershell
-# PowerShell, using any client you want to test
-1..66 | ForEach-Object { your-client https://127.0.0.1:4433 }
+# PowerShell: headless Chrome, one page load per iteration (Ctrl+C once the result is printed)
+$chrome = "C:\Program Files\Google\Chrome\Application\chrome.exe"
+while ($true) { Start-Process $chrome -Wait -WindowStyle Hidden -ArgumentList '--headless=new', "--user-data-dir=$env:TEMP\pqc-chrome", '--ignore-certificate-errors', '--dump-dom', 'https://127.0.0.1:4433/' }
 ```
+
+Start the loop only after the listener prints its "Listening" line. A browser that hits a closed port retries in the background, and a retry torn down as the browser exits shows up as a failed control handshake.
+
+[`interop/`](../interop/README.md) has ready-made Docker clients for Go, BoringSSL and wolfSSL, and the results of running them.
+
+**How a rejection is recognised.** The test never takes silence as a "no". After our server's flight, a correct client that derived the decoy key either sends an alert or sends a record encrypted under its (wrong) key; either one counts as a rejection. If the client's record decrypts under the real key, the client derived the real key from a modified ciphertext, and that counts as accepted even if it aborts afterwards. If the client closes without sending anything, the connection is retried up to 3 times; a byte that stays silent is reported as `no-answer` and the verdict is WARN.
 
 The client must offer a key share for the chosen group (`--group`, default `X25519MLKEM768`; also `MLKEM768`, `MLKEM1024`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`), and either trust `ca.pem` or skip certificate verification. The tool refuses to produce a verdict unless the client first completes an unmodified handshake, because "the handshake failed" means nothing from a client that can't handshake at all. It repeats that check at the end of the sweep.
 
@@ -119,7 +126,7 @@ The client must offer a key share for the chosen group (`--group`, default `X255
 |---|---|
 | ✅ **PASS** | Every tested byte was rejected. On this build and this CPU, the comparison covered everything tested. |
 | ❌ **FAIL** | The code returned the real key (or finished the handshake) for a modified ciphertext. The report lists the byte range the comparison does not cover. |
-| ⚠️ **WARN** | Nothing was accepted, but behaviour was irregular: an error instead of a decoy key, different answers for the same input, or a decoy key that isn't `J(z‖ciphertext)`. |
+| ⚠️ **WARN** | Nothing was accepted, but behaviour was irregular: an error instead of a decoy key, different answers for the same input, a decoy key that isn't `J(z‖ciphertext)`, or (for a TLS client) a byte where the client kept closing the connection without answering. |
 | ⛔ **ERROR** | The control failed: an unmodified ciphertext didn't decapsulate, or the client wouldn't handshake. No verdict is possible. |
 | ✅ **CAUGHT** / ⛔ **MISSED** | Only in `lab`. A deliberately broken target that was flagged, or one the tool failed to flag. |
 
@@ -168,10 +175,11 @@ pqc-bench assure client (--lab | --listen HOST:PORT)
 ## Limitations
 
 - **ML-KEM only.** The ciphertext-comparison check. ML-DSA signature verification checks and the timing harness's detection-floor work are not part of this release.
-- **Tested against OpenSSL 3.5 only.** The tool has passed OpenSSL's ML-KEM through both pyca/cryptography (`decaps`) and Python's `ssl` (`client`). We have not yet run it against Go, BoringSSL, rustls, NSS or browsers. `assure client --listen` is how you'd do that; if you do, we'd like to hear the result.
+- **What it has been run against.** `decaps`: OpenSSL 3.5 through pyca/cryptography. `client`: OpenSSL 3.5, Go 1.27, BoringSSL, wolfSSL (master, 5.9.2, and 5.9.1, where it finds CVE-2026-10097) and Chrome 159, all on one x86-64 CPU with AVX2; see [`interop/`](../interop/README.md) for versions and results. Not yet: rustls, NSS, Firefox, Safari, Java, or any ARM CPU (so wolfSSL's NEON bug, CVE-2026-6330, has not been reproduced). If you run it against something else, we'd like to hear the result.
 - **ML-KEM-512.** pyca/cryptography doesn't expose it, so `decaps` covers it only through your own `--custom` target or the reference. The TLS groups the engine speaks carry ML-KEM-768 and ML-KEM-1024.
 - **TLS 1.3 only.** SSH and IKEv2 clients aren't covered yet.
 - **It finds a missing comparison, not every bug.** It won't find timing leaks, key-generation flaws, or a comparison that is complete but wrong in a way these modifications don't trigger.
 - **One CPU path at a time.** Libraries pick a code path at runtime. If yours lets you force one (OpenSSL reads the `OPENSSL_ia32cap` environment variable, for example), run the test once per path.
 - **Wrappers can hide things.** `decaps` tests what your binding calls. If a binding checks ciphertext length or content itself, that is what you're testing.
 - **A client sweep needs the client to cooperate.** It must reconnect many times, offer the right group, and accept our self-signed certificate. If it stops, you get an error and no verdict.
+- **Browsers use more connections than page loads.** Chrome retries a failed page load on new connections, so a sweep takes about a quarter as many page loads as connections. Each connection is judged on its own, so this doesn't affect the result.
