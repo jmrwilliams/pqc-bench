@@ -1,0 +1,475 @@
+"""Handshake orchestrator: drives client/server TLS 1.3 flows.
+
+Supports X25519, X25519MLKEM768, and MLKEM768 key exchange with
+optional mutators for adversarial testing.
+"""
+
+from __future__ import annotations
+
+import os
+import struct
+from dataclasses import dataclass
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, padding
+
+from pqc_bench.engine.crypto import (
+    TranscriptHash,
+    X25519KeyPair,
+    compute_finished_verify,
+    compute_hybrid_shared_secret,
+    derive_finished_key,
+    derive_handshake_secrets,
+    derive_traffic_keys,
+)
+from pqc_bench.engine.extensions import (
+    EXT_KEY_SHARE,
+    GROUP_IDS,
+    GROUP_MLKEM768,
+    GROUP_NAMES,
+    GROUP_X25519,
+    GROUP_X25519MLKEM768,
+    SIG_ALGORITHM_NAMES,
+    SIG_ECDSA_SECP256R1_SHA256,
+    SIG_MLDSA65,
+    SIG_RSA_PSS_RSAE_SHA256,
+    build_key_share_ch,
+    build_key_share_sh,
+    build_server_name,
+    build_signature_algorithms,
+    build_supported_groups,
+    build_supported_versions_ch,
+    build_supported_versions_sh,
+    parse_extensions,
+    parse_key_share_ch,
+    parse_key_share_sh,
+)
+from pqc_bench.engine.messages import (
+    HandshakeType,
+    build_certificate,
+    build_certificate_verify,
+    build_client_hello,
+    build_encrypted_extensions,
+    build_finished,
+    build_server_hello,
+    parse_client_hello,
+    parse_handshake,
+    parse_server_hello,
+)
+from pqc_bench.engine.record import (
+    ContentType,
+    decrypt_record,
+    encrypt_record,
+    parse_record,
+    serialize_record,
+)
+from pqc_bench.engine.transport import Transport
+from pqc_bench.mlkem.kem import (
+    MLKEM768,
+    decaps as mlkem_decaps,
+    encaps as mlkem_encaps,
+    keygen as mlkem_keygen,
+)
+from pqc_bench.tls.certs import CertChain
+
+
+@dataclass
+class HandshakeResult:
+    """Outcome of a TLS 1.3 handshake attempt."""
+    success: bool
+    negotiated_group: str | None = None
+    server_sigalg: str | None = None
+    error: str | None = None
+    client_to_server_bytes: int = 0
+    server_to_client_bytes: int = 0
+
+
+class Handshake:
+    """Adversarial TLS 1.3 handshake orchestrator."""
+
+    def __init__(
+        self,
+        transport: Transport,
+        role: str,
+        groups: list[str],
+        cert_chain: CertChain | None = None,
+        mutators: dict | None = None,
+        split_client_hello: int | None = None,
+    ) -> None:
+        self.transport = transport
+        self.role = role
+        self.groups = groups
+        self.cert_chain = cert_chain
+        self.mutators = mutators or {}
+        self.split_client_hello = split_client_hello
+
+    def execute(self) -> HandshakeResult:
+        """Run the handshake and return the result."""
+        try:
+            if self.role == 'client':
+                return self._execute_client()
+            return self._execute_server()
+        except Exception as e:
+            return HandshakeResult(success=False, error=str(e))
+
+    # ---------------------------------------------------------------
+    # Helpers
+    # ---------------------------------------------------------------
+
+    def _recv(self) -> bytes:
+        if hasattr(self.transport, 'recv_all'):
+            return self.transport.recv_all()
+        return self.transport.recv()
+
+    def _load_cert_chain_der(self) -> list[bytes]:
+        certs: list[bytes] = []
+        pem = self.cert_chain.chain_pem
+        begin = b'-----BEGIN CERTIFICATE-----'
+        end_marker = b'-----END CERTIFICATE-----'
+        while begin in pem:
+            start = pem.index(begin)
+            stop = pem.index(end_marker, start) + len(end_marker)
+            cert = x509.load_pem_x509_certificate(pem[start:stop])
+            certs.append(cert.public_bytes(serialization.Encoding.DER))
+            pem = pem[stop:]
+        return certs
+
+    def _sign(self, content: bytes) -> tuple[bytes, int]:
+        key = serialization.load_pem_private_key(
+            self.cert_chain.leaf_key_pem, None,
+        )
+        if isinstance(key, ec.EllipticCurvePrivateKey):
+            sig = key.sign(content, ec.ECDSA(hashes.SHA256()))
+            return sig, SIG_ECDSA_SECP256R1_SHA256
+        from cryptography.hazmat.primitives.asymmetric import rsa as rsa_mod
+        if isinstance(key, rsa_mod.RSAPrivateKey):
+            sig = key.sign(
+                content,
+                padding.PSS(
+                    mgf=padding.MGF1(hashes.SHA256()),
+                    salt_length=padding.PSS.MAX_LENGTH,
+                ),
+                hashes.SHA256(),
+            )
+            return sig, SIG_RSA_PSS_RSAE_SHA256
+        # ML-DSA or other PQ signature
+        sig = key.sign(content, None)
+        return sig, SIG_MLDSA65
+
+    # ---------------------------------------------------------------
+    # Client flow
+    # ---------------------------------------------------------------
+
+    def _execute_client(self) -> HandshakeResult:
+        c2s = s2c = 0
+        x25519_kp = mlkem_ek = mlkem_dk = None
+        key_share_entries: list[tuple[int, bytes]] = []
+
+        # (a) Generate key material
+        for g in self.groups:
+            if g in ('X25519', 'X25519MLKEM768') and x25519_kp is None:
+                x25519_kp = X25519KeyPair.generate()
+            if g in ('MLKEM768', 'X25519MLKEM768') and mlkem_ek is None:
+                mlkem_ek, mlkem_dk = mlkem_keygen(MLKEM768)
+
+        for g in self.groups:
+            gid = GROUP_IDS[g]
+            if g == 'X25519MLKEM768':
+                share = mlkem_ek + x25519_kp.public_bytes()
+            elif g == 'MLKEM768':
+                share = mlkem_ek
+            else:
+                share = x25519_kp.public_bytes()
+            if 'key_share' in self.mutators:
+                share = self.mutators['key_share'](share)
+            key_share_entries.append((gid, share))
+
+        # (c-d) Build ClientHello
+        gids = [GROUP_IDS[g] for g in self.groups]
+        exts = (
+            build_server_name('localhost')
+            + build_supported_groups(gids)
+            + build_signature_algorithms([
+                SIG_ECDSA_SECP256R1_SHA256,
+                SIG_MLDSA65,
+                SIG_RSA_PSS_RSAE_SHA256,
+            ])
+            + build_supported_versions_ch()
+            + build_key_share_ch(key_share_entries)
+        )
+        ch_msg = build_client_hello(
+            os.urandom(32), os.urandom(32), [0x1301], exts,
+        )
+        if 'client_hello' in self.mutators:
+            ch_msg = self.mutators['client_hello'](ch_msg)
+
+        # (f) Send
+        ch_rec = serialize_record(ContentType.HANDSHAKE, ch_msg)
+        if self.split_client_hello is not None:
+            c2s += self.transport.send_split(ch_rec, self.split_client_hello)
+        else:
+            c2s += self.transport.send(ch_rec)
+
+        # (g) Transcript
+        transcript = TranscriptHash()
+        transcript.update(ch_msg)
+
+        # (h) Receive server response
+        resp = self._recv()
+        s2c += len(resp)
+
+        # (i) Parse records
+        remaining = resp
+        sh_parsed = None
+        enc_payloads: list[bytes] = []
+        while remaining:
+            ct, payload, remaining = parse_record(remaining)
+            if ct == ContentType.CHANGE_CIPHER_SPEC:
+                continue
+            if ct == ContentType.HANDSHAKE and sh_parsed is None:
+                _, sh_body, _ = parse_handshake(payload)
+                sh_parsed = parse_server_hello(sh_body)
+                transcript.update(payload)
+            elif ct == ContentType.APPLICATION_DATA:
+                enc_payloads.append(payload)
+
+        # (j) Parse SH extensions
+        sh_exts = parse_extensions(sh_parsed['extensions_data'])
+        gid, srv_share = parse_key_share_sh(sh_exts[EXT_KEY_SHARE])
+        neg_group = GROUP_NAMES.get(gid, f'unknown(0x{gid:04x})')
+
+        # (k) Shared secret
+        if gid == GROUP_X25519MLKEM768:
+            mlkem_ct = srv_share[:1088]
+            x25519_pk = srv_share[1088:]
+            m_ss = mlkem_decaps(mlkem_dk, mlkem_ct, MLKEM768)
+            x_ss = x25519_kp.exchange(x25519_pk)
+            ss = compute_hybrid_shared_secret(m_ss, x_ss)
+        elif gid == GROUP_MLKEM768:
+            ss = mlkem_decaps(mlkem_dk, srv_share, MLKEM768)
+        else:
+            ss = x25519_kp.exchange(srv_share)
+
+        # (l-m) Handshake keys
+        hs_sec, c_hs, s_hs = derive_handshake_secrets(
+            ss, transcript.current_hash(),
+        )
+        s_key, s_iv = derive_traffic_keys(s_hs)
+
+        # (n) Decrypt server encrypted records
+        seq = 0
+        sigalg_id = None
+        srv_fin = hash_before_fin = None
+
+        for ep in enc_payloads:
+            inner_ct, pt = decrypt_record(ep, s_key, s_iv, seq)
+            seq += 1
+            if inner_ct != ContentType.HANDSHAKE:
+                continue
+            hs_rem = pt
+            while hs_rem:
+                mt, mp, hs_rem = parse_handshake(hs_rem)
+                if mt == HandshakeType.FINISHED:
+                    hash_before_fin = transcript.current_hash()
+                    srv_fin = mp
+                full = bytes([mt]) + len(mp).to_bytes(3, 'big') + mp
+                transcript.update(full)
+                if mt == HandshakeType.CERTIFICATE_VERIFY and len(mp) >= 2:
+                    sigalg_id = struct.unpack('>H', mp[:2])[0]
+
+        # (o) Extra recv round if Finished not found
+        if srv_fin is None:
+            extra = self._recv()
+            if extra:
+                s2c += len(extra)
+                rem2 = extra
+                while rem2:
+                    ct, payload, rem2 = parse_record(rem2)
+                    if ct != ContentType.APPLICATION_DATA:
+                        continue
+                    inner_ct, pt = decrypt_record(payload, s_key, s_iv, seq)
+                    seq += 1
+                    if inner_ct != ContentType.HANDSHAKE:
+                        continue
+                    hr = pt
+                    while hr:
+                        mt, mp, hr = parse_handshake(hr)
+                        if mt == HandshakeType.FINISHED:
+                            hash_before_fin = transcript.current_hash()
+                            srv_fin = mp
+                        full = bytes([mt]) + len(mp).to_bytes(3, 'big') + mp
+                        transcript.update(full)
+                        if mt == HandshakeType.CERTIFICATE_VERIFY and len(mp) >= 2:
+                            sigalg_id = struct.unpack('>H', mp[:2])[0]
+
+        # (p) Verify server Finished
+        sfk = derive_finished_key(s_hs)
+        expected = compute_finished_verify(sfk, hash_before_fin)
+        if srv_fin != expected:
+            return HandshakeResult(
+                success=False, error='Server Finished verification failed',
+                client_to_server_bytes=c2s, server_to_client_bytes=s2c,
+            )
+
+        # (q) Sig alg name
+        srv_sigalg = SIG_ALGORITHM_NAMES.get(
+            sigalg_id,
+            f'unknown(0x{sigalg_id:04x})' if sigalg_id else None,
+        )
+
+        # (r-s) Client Finished
+        c_key, c_iv = derive_traffic_keys(c_hs)
+        cfk = derive_finished_key(c_hs)
+        c_verify = compute_finished_verify(cfk, transcript.current_hash())
+        fin_msg = build_finished(c_verify)
+        transcript.update(fin_msg)
+        fin_rec = encrypt_record(ContentType.HANDSHAKE, fin_msg, c_key, c_iv, 0)
+        c2s += self.transport.send(fin_rec)
+
+        return HandshakeResult(
+            success=True, negotiated_group=neg_group,
+            server_sigalg=srv_sigalg,
+            client_to_server_bytes=c2s, server_to_client_bytes=s2c,
+        )
+
+    # ---------------------------------------------------------------
+    # Server flow
+    # ---------------------------------------------------------------
+
+    def _execute_server(self) -> HandshakeResult:
+        c2s = s2c = 0
+
+        # (a) Receive ClientHello
+        ch_data = self._recv()
+        c2s += len(ch_data)
+
+        # (b) Parse
+        transcript = TranscriptHash()
+        ct, payload, _ = parse_record(ch_data)
+        _, ch_body, _ = parse_handshake(payload)
+        ch = parse_client_hello(ch_body)
+        transcript.update(payload)
+
+        # (c) Select group
+        ch_exts = parse_extensions(ch['extensions_data'])
+        client_shares = {
+            gid: data for gid, data in parse_key_share_ch(ch_exts[EXT_KEY_SHARE])
+        }
+        sel_group = sel_gid = None
+        for g in self.groups:
+            gid = GROUP_IDS[g]
+            if gid in client_shares:
+                sel_group, sel_gid = g, gid
+                break
+        if sel_group is None:
+            return HandshakeResult(success=False, error='No common group')
+
+        # (d) Shared secret
+        cs = client_shares[sel_gid]
+        if sel_group == 'X25519MLKEM768':
+            ek, x_pk = cs[:1184], cs[1184:]
+            m_ss, m_ct = mlkem_encaps(ek, MLKEM768)
+            sx = X25519KeyPair.generate()
+            x_ss = sx.exchange(x_pk)
+            if 'ciphertext' in self.mutators:
+                m_ct = self.mutators['ciphertext'](m_ct)
+            srv_share = m_ct + sx.public_bytes()
+            ss = compute_hybrid_shared_secret(m_ss, x_ss)
+        elif sel_group == 'MLKEM768':
+            m_ss, m_ct = mlkem_encaps(cs, MLKEM768)
+            srv_share = m_ct
+            ss = m_ss
+        else:
+            sx = X25519KeyPair.generate()
+            ss = sx.exchange(cs)
+            srv_share = sx.public_bytes()
+
+        # (e-f) ServerHello
+        sh_exts = (
+            build_key_share_sh(sel_gid, srv_share)
+            + build_supported_versions_sh()
+        )
+        sh_msg = build_server_hello(
+            os.urandom(32), ch['session_id'], 0x1301, sh_exts,
+        )
+        s2c += self.transport.send(serialize_record(ContentType.HANDSHAKE, sh_msg))
+        transcript.update(sh_msg)
+
+        # (g) CCS
+        s2c += self.transport.send(
+            serialize_record(ContentType.CHANGE_CIPHER_SPEC, b'\x01'),
+        )
+
+        # (h) Handshake keys
+        hs_sec, c_hs, s_hs = derive_handshake_secrets(
+            ss, transcript.current_hash(),
+        )
+        s_key, s_iv = derive_traffic_keys(s_hs)
+        seq = 0
+
+        # (i) Build encrypted messages
+        ee_msg = build_encrypted_extensions(b'')
+        transcript.update(ee_msg)
+
+        cert_msg = build_certificate(self._load_cert_chain_der())
+        transcript.update(cert_msg)
+
+        cv_content = (
+            b'\x20' * 64
+            + b'TLS 1.3, server CertificateVerify\x00'
+            + transcript.current_hash()
+        )
+        sig, sig_alg_id = self._sign(cv_content)
+        cv_msg = build_certificate_verify(sig_alg_id, sig)
+        transcript.update(cv_msg)
+
+        sfk = derive_finished_key(s_hs)
+        verify = compute_finished_verify(sfk, transcript.current_hash())
+        fin_msg = build_finished(verify)
+        transcript.update(fin_msg)
+
+        # (j) Encrypt and send
+        for msg in (ee_msg, cert_msg, cv_msg, fin_msg):
+            rec = encrypt_record(ContentType.HANDSHAKE, msg, s_key, s_iv, seq)
+            s2c += self.transport.send(rec)
+            seq += 1
+
+        # (k-l) Client Finished
+        c_key, c_iv = derive_traffic_keys(c_hs)
+        cl_data = self._recv()
+        c2s += len(cl_data)
+        # Skip CCS records (OpenSSL sends one for middlebox compatibility)
+        remaining = cl_data
+        enc_pl = None
+        while remaining:
+            ct, payload, remaining = parse_record(remaining)
+            if ct == ContentType.CHANGE_CIPHER_SPEC:
+                continue
+            if ct == ContentType.APPLICATION_DATA:
+                enc_pl = payload
+                break
+        if enc_pl is None:
+            return HandshakeResult(
+                success=False, error='No encrypted client Finished received',
+                client_to_server_bytes=c2s, server_to_client_bytes=s2c,
+            )
+        _, pt = decrypt_record(enc_pl, c_key, c_iv, 0)
+        _, fin_pl, _ = parse_handshake(pt)
+
+        cfk = derive_finished_key(c_hs)
+        expected = compute_finished_verify(cfk, transcript.current_hash())
+        if fin_pl != expected:
+            return HandshakeResult(
+                success=False, error='Client Finished verification failed',
+                client_to_server_bytes=c2s, server_to_client_bytes=s2c,
+            )
+
+        srv_sigalg = SIG_ALGORITHM_NAMES.get(
+            sig_alg_id, f'unknown(0x{sig_alg_id:04x})',
+        )
+        return HandshakeResult(
+            success=True, negotiated_group=sel_group,
+            server_sigalg=srv_sigalg,
+            client_to_server_bytes=c2s, server_to_client_bytes=s2c,
+        )
