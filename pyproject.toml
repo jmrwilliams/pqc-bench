@@ -5,6 +5,16 @@ description = "Educational PQC implementation test harness and side-channel anal
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.15"
+authors = [{name = "James Williams"}]
+keywords = ["post-quantum", "cryptography", "benchmark", "pqc", "ml-kem", "ml-dsa", "tls", "timing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Security :: Cryptography",
+]
 dependencies = [
     "click>=8.1,<9",
 ]
@@ -21,6 +31,11 @@ timing = [
 
 [project.scripts]
 pqc-bench = "pqc_bench.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/jmrwilliams/pqc-bench"
+Repository = "https://github.com/jmrwilliams/pqc-bench"
+Issues = "https://github.com/jmrwilliams/pqc-bench/issues"
 
 [build-system]
 requires = ["hatchling"]

@@ -333,3 +333,72 @@ def tls(samples: int, html_path: str | None, json_path: str | None) -> None:
         from pathlib import Path
         Path(json_path).write_text(to_json(results, env_dict), encoding="utf-8")
         click.echo(f"JSON report: {json_path}")
+
+
+# ---- report ---------------------------------------------------------------
+
+@main.command()
+@click.option(
+    "--html", "html_path",
+    type=click.Path(),
+    default=None,
+    help="Write combined HTML report to this file.",
+)
+@click.option(
+    "--json", "json_path",
+    type=click.Path(),
+    default=None,
+    help="Write combined JSON report to this file.",
+)
+@click.option(
+    "--timing-only", is_flag=True, default=False,
+    help="Run only timing analysis.",
+)
+@click.option(
+    "--tls-only", is_flag=True, default=False,
+    help="Run only TLS benchmarks.",
+)
+@click.option(
+    "--samples", "-n",
+    type=int,
+    default=5000,
+    show_default=True,
+    help="Sample count for benchmarks.",
+)
+def report(html_path: str | None, json_path: str | None,
+           timing_only: bool, tls_only: bool, samples: int) -> None:
+    """Run timing analysis and TLS benchmarks, produce a unified report.
+
+    \b
+    Examples:
+      pqc-bench report                           # run everything
+      pqc-bench report --html report.html        # combined HTML report
+      pqc-bench report --timing-only -n 2000     # just timing, 2000 samples
+    """
+    if timing_only and tls_only:
+        raise click.UsageError("Cannot use both --timing-only and --tls-only.")
+
+    from pqc_bench.report import run_all, format_terminal_summary, to_html, to_json
+
+    data = run_all(samples, timing_only=timing_only, tls_only=tls_only)
+    timing_results = data["timing_results"]
+    tls_results = data["tls_results"]
+    env = data["env"]
+
+    summary = format_terminal_summary(timing_results, tls_results)
+    if summary:
+        click.echo(summary)
+
+    if html_path:
+        from pathlib import Path
+        Path(html_path).write_text(
+            to_html(timing_results, tls_results, env), encoding="utf-8",
+        )
+        click.echo(f"HTML report: {html_path}")
+
+    if json_path:
+        from pathlib import Path
+        Path(json_path).write_text(
+            to_json(timing_results, tls_results, env), encoding="utf-8",
+        )
+        click.echo(f"JSON report: {json_path}")
