@@ -63,12 +63,21 @@ def format_terminal_summary(
     timing_results: list,
     tls_results: list,
     *,
-    rtt_ms: float = 50.0,
-    connections_per_day: int | None = None,
-    baseline_name: str | None = None,
-    label: str | None = None,
+    user_env: dict | None = None,
 ) -> str:
     """Combined terminal summary."""
+    if user_env is None:
+        user_env = {}
+
+    label = user_env.get("label")
+    rtt_ms = user_env.get("rtt_ms", 50.0)
+    connections = user_env.get("connections_per_day")
+    resumption = user_env.get("resumption_rate", 0.0)
+    pqc_pct = user_env.get("pqc_client_pct", 100.0) / 100.0
+    egress_cost = user_env.get("egress_cost_per_gb")
+    sensitivity = user_env.get("sensitivity_years")
+    peak_cps = user_env.get("peak_cps")
+
     parts: list[str] = []
 
     if label:
@@ -91,29 +100,67 @@ def format_terminal_summary(
         if summary:
             parts.append(f"TLS: {summary}")
 
-        # Custom scale projection if user provided their numbers
-        if connections_per_day:
-            projections = compute_scale(tls_results, rtt_ms=rtt_ms)
-            # Find the PQC configs in projections
-            # Recompute with user's connection count
-            baseline = tls_results[0]
+        # Custom projection if user provided their numbers
+        if connections:
+            # Adjust for session resumption and PQC client percentage
+            full_handshakes = int(connections * (1 - resumption) * pqc_pct)
+            classical_handshakes = int(connections * (1 - resumption) * (1 - pqc_pct))
+            resumed = int(connections * resumption)
+
             parts.append("")
-            parts.append(f"Your environment ({connections_per_day:,d} connections/day, {rtt_ms:.0f}ms RTT):")
+            parts.append(f"Your environment ({connections:,d} connections/day, {rtt_ms:.0f}ms RTT):")
+            if resumption > 0:
+                parts.append(f"  Session resumption: {resumption:.0%} → {full_handshakes:,d} full PQC handshakes/day")
+            if pqc_pct < 1.0:
+                parts.append(f"  PQC client support: {pqc_pct:.0%} → {full_handshakes:,d} PQC + {classical_handshakes:,d} classical")
+
+            baseline_cr = tls_results[0]
             for cr in tls_results[1:]:
                 if "MLKEM" not in cr.config.group and "ML-DSA" not in cr.config.name:
                     continue
-                extra_bytes = cr.median_total - baseline.median_total
-                extra_ms = cr.p50_ms - baseline.p50_ms
-                cwnd_hit = cr.exceeds_cwnd and not baseline.exceeds_cwnd
+                extra_bytes = cr.median_total - baseline_cr.median_total
+                extra_ms = cr.p50_ms - baseline_cr.p50_ms
+                cwnd_hit = cr.exceeds_cwnd and not baseline_cr.exceeds_cwnd
                 effective_ms = extra_ms + (rtt_ms if cwnd_hit else 0)
-                bw_mb = (extra_bytes * connections_per_day) / (1024 * 1024)
-                bw_gb_mo = (bw_mb * 30) / 1024
 
+                # Scale by actual PQC handshakes (not total connections)
+                bw_bytes = extra_bytes * full_handshakes
+                bw_mb = bw_bytes / (1024 * 1024)
                 bw_str = f"{bw_mb:.0f} MB/day" if bw_mb < 1024 else f"{bw_mb/1024:.1f} GB/day"
+
                 lat_str = f"+{effective_ms:.1f}ms/conn"
                 if cwnd_hit:
-                    lat_str += f" (incl. {rtt_ms:.0f}ms extra round trip)"
-                parts.append(f"  {cr.config.name:36s}  {bw_str:>14s}  {lat_str}")
+                    lat_str += f" (incl. {rtt_ms:.0f}ms extra RTT)"
+
+                cost_str = ""
+                if egress_cost and bw_mb > 0:
+                    daily_cost = (bw_mb / 1024) * egress_cost
+                    yearly_cost = daily_cost * 365
+                    cost_str = f"  ${yearly_cost:,.0f}/yr"
+
+                parts.append(f"  {cr.config.name:36s}  {bw_str:>14s}  {lat_str}{cost_str}")
+
+            if peak_cps:
+                parts.append("")
+                parts.append(f"  Peak capacity ({peak_cps:,d} conn/sec):")
+                baseline_hps = 1000 / baseline_cr.p50_ms if baseline_cr.p50_ms else 0
+                for cr in tls_results[1:]:
+                    if "MLKEM" not in cr.config.group and "ML-DSA" not in cr.config.name:
+                        continue
+                    config_hps = 1000 / cr.p50_ms if cr.p50_ms else 0
+                    if config_hps > 0 and peak_cps > config_hps:
+                        parts.append(f"    ⚠ {cr.config.name}: max {config_hps:.0f} handshakes/sec (need {peak_cps:,d})")
+                    else:
+                        parts.append(f"    ✅ {cr.config.name}: can handle {config_hps:.0f} handshakes/sec")
+
+            if sensitivity:
+                parts.append("")
+                if sensitivity <= 5:
+                    parts.append(f"  Data sensitivity: {sensitivity} years. Moderate urgency for PQC migration.")
+                elif sensitivity <= 15:
+                    parts.append(f"  Data sensitivity: {sensitivity} years. Consider migrating now — 'harvest now, decrypt later' is a real risk.")
+                else:
+                    parts.append(f"  Data sensitivity: {sensitivity} years. High urgency — data captured today could be decrypted within its confidentiality window.")
 
     return "\n".join(parts)
 
@@ -127,25 +174,20 @@ def to_json(
     tls_results: list,
     env: Environment,
     *,
-    rtt_ms: float = 50.0,
-    connections_per_day: int | None = None,
-    baseline_name: str | None = None,
-    label: str | None = None,
+    user_env: dict | None = None,
 ) -> str:
     """Combined JSON report."""
     from pqc_bench.timing.report import _explain
+
+    if user_env is None:
+        user_env = {}
 
     data: dict = {
         "tool": "pqc-bench",
         "version": __version__,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "environment": env.to_dict(),
-        "user_config": {
-            "rtt_ms": rtt_ms,
-            "connections_per_day": connections_per_day,
-            "baseline": baseline_name,
-            "label": label,
-        },
+        "user_config": {k: v for k, v in user_env.items() if v is not None},
     }
 
     # Timing section
@@ -196,7 +238,7 @@ def to_json(
             })
 
         summary = format_summary(tls_results)
-        projections = compute_scale(tls_results, rtt_ms=rtt_ms)
+        projections = compute_scale(tls_results, rtt_ms=user_env.get("rtt_ms", 50.0))
         scale_data = []
         for p in projections:
             scale_data.append({
@@ -233,10 +275,7 @@ def to_html(
     tls_results: list,
     env: Environment,
     *,
-    rtt_ms: float = 50.0,
-    connections_per_day: int | None = None,
-    baseline_name: str | None = None,
-    label: str | None = None,
+    user_env: dict | None = None,
 ) -> str:
     """Generate a self-contained combined HTML report."""
     from pqc_bench.timing.report import (
@@ -245,6 +284,17 @@ def to_html(
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     env_dict = env.to_dict()
+
+    if user_env is None:
+        user_env = {}
+
+    label = user_env.get("label")
+    rtt_ms = user_env.get("rtt_ms", 50.0)
+    connections_per_day = user_env.get("connections_per_day")
+    resumption = user_env.get("resumption_rate", 0.0)
+    pqc_pct = user_env.get("pqc_client_pct", 100.0) / 100.0
+    egress_cost = user_env.get("egress_cost_per_gb")
+    sensitivity = user_env.get("sensitivity_years")
 
     # Extend base CSS with TLS-specific styles
     css = _CSS + """\
@@ -261,10 +311,14 @@ small { color: #888; }
     report_title = "pqc-bench Report"
     if label:
         report_title = f"pqc-bench Report: {label}"
-        summary_parts.append(f"<strong>Environment:</strong> {label}. "
-                             f"RTT: {rtt_ms:.0f}ms."
-                             + (f" Connections/day: {connections_per_day:,d}."
-                                if connections_per_day else ""))
+        env_line = f"RTT: {rtt_ms:.0f}ms."
+        if connections_per_day:
+            env_line += f" Connections/day: {connections_per_day:,d}."
+        if resumption > 0:
+            env_line += f" Session resumption: {resumption:.0%}."
+        if pqc_pct < 1.0:
+            env_line += f" PQC client support: {pqc_pct:.0%}."
+        summary_parts.append(f"<strong>Environment:</strong> {label}. {env_line}")
     if timing_results:
         n_pass = sum(1 for r in timing_results if r.verdict == "PASS")
         n_warn = sum(1 for r in timing_results if r.verdict == "WARN")
@@ -426,37 +480,72 @@ small { color: #888; }
 
         # Add user-specific projection if they provided --connections
         if connections_per_day:
-            user_rows = ""
+            full_handshakes = int(connections_per_day * (1 - resumption) * pqc_pct)
             baseline_cr = tls_results[0]
+
+            user_rows = ""
             for cr in tls_results[1:]:
                 extra_bytes = cr.median_total - baseline_cr.median_total
                 extra_ms = cr.p50_ms - baseline_cr.p50_ms
                 cwnd_hit = cr.exceeds_cwnd and not baseline_cr.exceeds_cwnd
                 effective_ms = extra_ms + (rtt_ms if cwnd_hit else 0)
-                bw_mb = (extra_bytes * connections_per_day) / (1024 * 1024)
-                bw_gb_mo = (bw_mb * 30) / 1024
+                bw_bytes = extra_bytes * full_handshakes
+                bw_mb = bw_bytes / (1024 * 1024)
                 bw_str = (f"{bw_mb:.0f} MB" if bw_mb < 1024
                           else f"{bw_mb/1024:.1f} GB")
-                bw_mo_str = (f"{bw_gb_mo:.1f} GB" if bw_gb_mo < 1024
-                             else f"{bw_gb_mo/1024:.1f} TB")
+                bw_mo = bw_mb * 30 / 1024
+                bw_mo_str = (f"{bw_mo:.1f} GB" if bw_mo < 1024
+                             else f"{bw_mo/1024:.1f} TB")
                 lat = f"+{effective_ms:.1f}ms"
                 if cwnd_hit:
                     lat += "*"
+
+                cost_str = ""
+                if egress_cost and bw_mb > 0:
+                    yearly = (bw_mb / 1024) * egress_cost * 365
+                    cost_str = f"${yearly:,.0f}/yr"
+
                 user_rows += f"""<tr>
                   <td>{cr.config.name}</td>
                   <td class="num">{bw_str}/day</td>
                   <td class="num">{bw_mo_str}/mo</td>
                   <td class="num">{lat}</td>
+                  <td class="num">{cost_str}</td>
                 </tr>\n"""
+
+            assumptions = f"{connections_per_day:,d} connections/day, {rtt_ms:.0f}ms RTT"
+            if resumption > 0:
+                assumptions += f", {resumption:.0%} session resumption"
+            if pqc_pct < 1.0:
+                assumptions += f", {pqc_pct:.0%} PQC client support"
+            assumptions += f" → <strong>{full_handshakes:,d} full PQC handshakes/day</strong>"
+
+            sensitivity_html = ""
+            if sensitivity:
+                if sensitivity <= 5:
+                    urgency = "moderate"
+                    detail = "Current quantum computing timelines suggest you have time, but starting now avoids a rush later."
+                elif sensitivity <= 15:
+                    urgency = "elevated"
+                    detail = ("Data captured today could be stored and decrypted when quantum computers "
+                              "arrive. Consider migrating key exchange (hybrid) now, certificates when ready.")
+                else:
+                    urgency = "high"
+                    detail = ("Your data's confidentiality window likely overlaps with credible quantum computing "
+                              "timelines. Prioritize PQC migration for data in transit and at rest.")
+                sensitivity_html = (
+                    f'<div class="callout">\U0001f512 <strong>Data sensitivity: {sensitivity} years '
+                    f'(urgency: {urgency})</strong>. {detail}</div>'
+                )
 
             tls_html += f"""
   <h2>Your Environment</h2>
-  <p>Based on your inputs: <strong>{connections_per_day:,d} connections/day</strong>,
-  <strong>{rtt_ms:.0f}ms RTT</strong>. All values compared to {baseline_cr.config.name}.</p>
+  <p>{assumptions}. All values compared to {baseline_cr.config.name}.</p>
   <table>
-    <tr><th>Configuration</th><th>Extra BW</th><th>Extra BW/mo</th><th>Latency</th></tr>
+    <tr><th>Configuration</th><th>Extra BW</th><th>Extra BW/mo</th><th>Latency</th><th>Egress cost</th></tr>
     {user_rows}
   </table>
+  {sensitivity_html}
 """
 
     # -- How to read ---------------------------------------------------------

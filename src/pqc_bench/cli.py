@@ -379,6 +379,45 @@ def tls(samples: int, html_path: str | None, json_path: str | None) -> None:
     help="Your daily connection count. Replaces the default 10K/1M/100M presets.",
 )
 @click.option(
+    "--peak-cps",
+    type=int,
+    default=None,
+    help="Peak new connections per second. For capacity planning.",
+)
+@click.option(
+    "--resumption-rate",
+    type=float,
+    default=0.0,
+    help="TLS session resumption rate (0.0-1.0). Resumed sessions skip the full handshake. "
+         "Typical: 0.5-0.8 for web, near 0 for API-to-API.",
+)
+@click.option(
+    "--chain-depth",
+    type=int,
+    default=2,
+    show_default=True,
+    help="Certificates in the server's chain (leaf + intermediates). More certs = more bytes with PQC.",
+)
+@click.option(
+    "--egress-cost",
+    type=float,
+    default=None,
+    help="Egress cost in $/GB. AWS: ~0.09, GCP: ~0.08, on-prem: 0.",
+)
+@click.option(
+    "--pqc-client-pct",
+    type=float,
+    default=100.0,
+    show_default=True,
+    help="Percentage of clients that support PQC (0-100). The rest fall back to classical.",
+)
+@click.option(
+    "--sensitivity-years",
+    type=int,
+    default=None,
+    help="How many years your data must stay confidential. Frames the 'harvest now, decrypt later' risk.",
+)
+@click.option(
     "--baseline",
     type=str,
     default=None,
@@ -392,18 +431,20 @@ def tls(samples: int, html_path: str | None, json_path: str | None) -> None:
 )
 def report(html_path: str | None, json_path: str | None,
            timing_only: bool, tls_only: bool, samples: int,
-           rtt: float, connections: int | None, baseline: str | None,
-           label: str | None) -> None:
+           rtt: float, connections: int | None, peak_cps: int | None,
+           resumption_rate: float, chain_depth: int, egress_cost: float | None,
+           pqc_client_pct: float, sensitivity_years: int | None,
+           baseline: str | None, label: str | None) -> None:
     """Run timing analysis and TLS benchmarks, produce a unified report.
 
-    Customize for your environment with --rtt, --connections, and --baseline:
+    Customize for your environment to get projections specific to your setup:
 
     \b
     Examples:
       pqc-bench report --html report.html
-      pqc-bench report --rtt 20 --connections 500000 --baseline RSA-4096
-      pqc-bench report --label "Production API" --html prod.html
-      pqc-bench report --timing-only -n 2000
+      pqc-bench report --connections 500000 --rtt 20 --egress-cost 0.09
+      pqc-bench report --resumption-rate 0.7 --pqc-client-pct 60
+      pqc-bench report --sensitivity-years 10 --label "Healthcare API"
     """
     if timing_only and tls_only:
         raise click.UsageError("Cannot use both --timing-only and --tls-only.")
@@ -413,6 +454,12 @@ def report(html_path: str | None, json_path: str | None,
     user_env = {
         "rtt_ms": rtt,
         "connections_per_day": connections,
+        "peak_cps": peak_cps,
+        "resumption_rate": resumption_rate,
+        "chain_depth": chain_depth,
+        "egress_cost_per_gb": egress_cost,
+        "pqc_client_pct": pqc_client_pct,
+        "sensitivity_years": sensitivity_years,
         "baseline": baseline,
         "label": label,
     }
@@ -423,18 +470,14 @@ def report(html_path: str | None, json_path: str | None,
     tls_results = data["tls_results"]
     env = data["env"]
 
-    summary = format_terminal_summary(timing_results, tls_results,
-                                       rtt_ms=rtt, connections_per_day=connections,
-                                       baseline_name=baseline, label=label)
+    summary = format_terminal_summary(timing_results, tls_results, user_env=user_env)
     if summary:
         click.echo(summary)
 
     if html_path:
         from pathlib import Path
         Path(html_path).write_text(
-            to_html(timing_results, tls_results, env,
-                    rtt_ms=rtt, connections_per_day=connections,
-                    baseline_name=baseline, label=label),
+            to_html(timing_results, tls_results, env, user_env=user_env),
             encoding="utf-8",
         )
         click.echo(f"HTML report: {html_path}")
@@ -442,9 +485,7 @@ def report(html_path: str | None, json_path: str | None,
     if json_path:
         from pathlib import Path
         Path(json_path).write_text(
-            to_json(timing_results, tls_results, env,
-                    rtt_ms=rtt, connections_per_day=connections,
-                    baseline_name=baseline, label=label),
+            to_json(timing_results, tls_results, env, user_env=user_env),
             encoding="utf-8",
         )
         click.echo(f"JSON report: {json_path}")
