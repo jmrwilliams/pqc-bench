@@ -7,12 +7,22 @@ import struct
 # Named groups (RFC 8446 §4.2.7, RFC 10024)
 GROUP_X25519 = 0x001D
 GROUP_X25519MLKEM768 = 0x11EC
+GROUP_SECP256R1MLKEM768 = 0x11EB
+GROUP_SECP384R1MLKEM1024 = 0x11EE
 GROUP_MLKEM768 = 0x0201
+GROUP_MLKEM1024 = 0x0202
+GROUP_SECP256R1 = 0x0017
+GROUP_SECP384R1 = 0x0018
 
 GROUP_NAMES: dict[int, str] = {
     GROUP_X25519: 'X25519',
     GROUP_X25519MLKEM768: 'X25519MLKEM768',
+    GROUP_SECP256R1MLKEM768: 'SecP256r1MLKEM768',
+    GROUP_SECP384R1MLKEM1024: 'SecP384r1MLKEM1024',
     GROUP_MLKEM768: 'MLKEM768',
+    GROUP_MLKEM1024: 'MLKEM1024',
+    GROUP_SECP256R1: 'secp256r1',
+    GROUP_SECP384R1: 'secp384r1',
 }
 GROUP_IDS: dict[str, int] = {v: k for k, v in GROUP_NAMES.items()}
 
@@ -20,7 +30,30 @@ GROUP_IDS: dict[str, int] = {v: k for k, v in GROUP_NAMES.items()}
 KEY_SHARE_SIZES: dict[str, tuple[int, int]] = {
     'X25519': (32, 32),
     'X25519MLKEM768': (1216, 1120),
+    'SecP256r1MLKEM768': (1249, 1153),
     'MLKEM768': (1184, 1088),
+    'SecP384r1MLKEM1024': (1665, 1633),
+    'MLKEM1024': (1568, 1568),
+    'secp256r1': (65, 65),
+    'secp384r1': (97, 97),
+}
+
+# HelloRetryRequest sentinel random (SHA-256 of 'HelloRetryRequest')
+HRR_SENTINEL_RANDOM = bytes.fromhex(
+    'CF21AD74E59A6111BE1D8C021E65B891'
+    'C2A211167ABB8C5E079E09E2C8A8339C'
+)
+
+# OpenSSL group names for set_groups()
+OPENSSL_GROUP_NAMES: dict[str, str] = {
+    'X25519': 'X25519',
+    'X25519MLKEM768': 'X25519MLKEM768',
+    'SecP256r1MLKEM768': 'SecP256r1MLKEM768',
+    'SecP384r1MLKEM1024': 'SecP384r1MLKEM1024',
+    'MLKEM768': 'MLKEM768',
+    'MLKEM1024': 'MLKEM1024',
+    'secp256r1': 'secp256r1',
+    'secp384r1': 'secp384r1',
 }
 
 # Signature algorithms (RFC 8446 §4.2.3)
@@ -40,6 +73,7 @@ EXT_SUPPORTED_GROUPS = 10
 EXT_SIGNATURE_ALGORITHMS = 13
 EXT_SUPPORTED_VERSIONS = 43
 EXT_KEY_SHARE = 51
+EXT_PADDING = 0x0015
 
 
 # ---------------------------------------------------------------------------
@@ -96,6 +130,11 @@ def build_server_name(hostname: str) -> bytes:
     host_entry = bytes([0]) + struct.pack('>H', len(name)) + name
     list_data = struct.pack('>H', len(host_entry)) + host_entry
     return build_extension(EXT_SERVER_NAME, list_data)
+
+
+def build_padding(size: int) -> bytes:
+    """TLS padding extension (RFC 7685) with zero-filled data."""
+    return build_extension(EXT_PADDING, b'\x00' * size)
 
 
 # ---------------------------------------------------------------------------

@@ -278,6 +278,70 @@ def timing(suite: str, samples: int, html_path: str | None,
         click.echo(f"JSON report: {json_path}")
 
 
+# ---- probe ----------------------------------------------------------------
+
+@main.command()
+@click.argument('target', required=False)
+@click.option('--scope', type=click.Path(exists=True), default=None,
+              help='Path to .pqc-bench-scope.yaml for non-loopback targets.')
+@click.option('--html', 'html_path', type=click.Path(), default=None,
+              help='Write an HTML report to this file.')
+@click.option('--json', 'json_path', type=click.Path(), default=None,
+              help='Write a CycloneDX JSON report to this file.')
+@click.option('--timeout', type=float, default=10.0, show_default=True,
+              help='Timeout in seconds per test.')
+@click.option('--lab', is_flag=True, default=False,
+              help='Run against in-process OpenSSL servers (no network).')
+def probe(target: str | None, scope: str | None, html_path: str | None,
+          json_path: str | None, timeout: float, lab: bool) -> None:
+    """Probe a TLS server's post-quantum capabilities.
+
+    Runs 8 tests covering group negotiation, HRR, split ClientHello,
+    invalid ML-KEM keys, flight size, P-256 detection, and TLS 1.2 fallback.
+
+    \b
+    Examples:
+      pqc-bench probe --lab                          # test against local OpenSSL
+      pqc-bench probe --lab --json report.json       # CycloneDX JSON output
+      pqc-bench probe --lab --html report.html       # self-contained HTML report
+    """
+    from pqc_bench.probe.runner import run_lab, run_probe
+    from pqc_bench.probe.output import to_cyclonedx_json, to_html, format_terminal
+
+    if lab:
+        result = run_lab(timeout=timeout)
+    else:
+        if not target:
+            raise click.UsageError('TARGET is required unless --lab is used.')
+
+        # Scope check for non-loopback targets
+        import ipaddress
+        host = target.rsplit(':', 1)[0] if ':' in target else target
+        is_loopback = host in ('localhost', '127.0.0.1', '::1')
+        if not is_loopback:
+            try:
+                is_loopback = ipaddress.ip_address(host).is_loopback
+            except ValueError:
+                pass
+        if not is_loopback and not scope:
+            raise click.UsageError(
+                'Non-loopback targets require --scope <path-to-scope-file>.'
+            )
+        result = run_probe(target, scope_path=scope, timeout=timeout)
+
+    click.echo(format_terminal(result))
+
+    if html_path:
+        from pathlib import Path
+        Path(html_path).write_text(to_html(result), encoding='utf-8')
+        click.echo(f'HTML report: {html_path}')
+
+    if json_path:
+        from pathlib import Path
+        Path(json_path).write_text(to_cyclonedx_json(result), encoding='utf-8')
+        click.echo(f'CycloneDX JSON report: {json_path}')
+
+
 # ---- tls ------------------------------------------------------------------
 
 @main.command()

@@ -136,3 +136,29 @@ This changes the scope: Layer 3 is not just measurement code, it's output format
 
 **Decision:** Every message builder returns raw bytes. The caller mutates before wrapping in a TLS record and sending. The `Handshake` class supports mutation hooks at three stages: `key_share` (mutate key share data before it's included in ClientHello extensions), `ciphertext` (mutate ML-KEM ciphertext before it's included in the server's key share response), and `client_hello` (mutate the entire ClientHello handshake message after construction). The `split_client_hello` parameter demonstrates a different kind of mutation: splitting the ClientHello TLS record at a specified byte boundary to test middlebox compatibility.
 
+## 012: CycloneDX JSON generated directly against spec 1.6
+
+**Context:** The probe module needs to output a CycloneDX SBOM/CBOM describing the server's TLS cryptographic capabilities.
+
+**Alternatives:**
+- Use cyclonedx-python-lib to generate the JSON. It handles schema validation and serialization.
+- Generate the JSON directly using Python's json module.
+
+**Decision:** Generate CycloneDX JSON directly. The cyclonedx-python-lib adds a heavy dependency chain for what is a straightforward JSON structure. Our output uses a small subset of CycloneDX 1.6: bomFormat, specVersion, metadata, and a flat list of cryptographic-asset components. Direct generation keeps the dependency footprint minimal and the code easy to audit.
+
+## 013: Lab mode uses MemoryBIO only
+
+**Context:** The probe module's lab mode needs to test all 8 TLS 1.3 key exchange groups and several adversarial scenarios (invalid ML-KEM keys, split ClientHello, etc.).
+
+**Alternatives:**
+- Download CCTV test vectors for invalid ML-KEM encapsulation keys.
+- Construct invalid keys programmatically using the reference ML-KEM implementation.
+
+**Decision:** Lab mode uses MemoryBIO exclusively — no TCP sockets, no scope file, no network. Invalid ML-KEM encapsulation keys are constructed programmatically by modifying coefficients from mlkem_keygen output (setting coefficient[0] = 3329 >= q). This means lab mode works without downloading any test vectors and without network access.
+
+## 014: Probe output is a capability statement
+
+**Context:** The probe reports which TLS configurations a server can negotiate. There's a risk of overclaiming — "the server can negotiate X" could be misread as "the server always uses X."
+
+**Decision:** Probe output is explicitly framed as a capability statement: "the server can negotiate these configurations, not that it always will." This disclaimer appears in every output format (terminal, HTML, CycloneDX JSON). The distinction matters because server configuration, client preferences, and load balancer policies all affect what actually gets negotiated in production.
+

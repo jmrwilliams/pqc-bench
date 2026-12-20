@@ -17,6 +17,8 @@ classifiers = [
 ]
 dependencies = [
     "click>=8.1,<9",
+    "cryptography>=49.0,<53",
+    "pyyaml>=6.0,<7",
 ]
 
 [project.optional-dependencies]

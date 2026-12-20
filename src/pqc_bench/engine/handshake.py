@@ -1,7 +1,8 @@
 """Handshake orchestrator: drives client/server TLS 1.3 flows.
 
-Supports X25519, X25519MLKEM768, and MLKEM768 key exchange with
-optional mutators for adversarial testing.
+Supports all 8 named groups (X25519, X25519MLKEM768, SecP256r1MLKEM768,
+MLKEM768, SecP384r1MLKEM1024, MLKEM1024, secp256r1, secp384r1) with
+optional mutators for adversarial testing, HRR detection, and padding.
 """
 
 from __future__ import annotations
@@ -27,15 +28,22 @@ from pqc_bench.engine.extensions import (
     EXT_KEY_SHARE,
     GROUP_IDS,
     GROUP_MLKEM768,
+    GROUP_MLKEM1024,
     GROUP_NAMES,
+    GROUP_SECP256R1,
+    GROUP_SECP256R1MLKEM768,
+    GROUP_SECP384R1,
+    GROUP_SECP384R1MLKEM1024,
     GROUP_X25519,
     GROUP_X25519MLKEM768,
+    HRR_SENTINEL_RANDOM,
     SIG_ALGORITHM_NAMES,
     SIG_ECDSA_SECP256R1_SHA256,
     SIG_MLDSA65,
     SIG_RSA_PSS_RSAE_SHA256,
     build_key_share_ch,
     build_key_share_sh,
+    build_padding,
     build_server_name,
     build_signature_algorithms,
     build_supported_groups,
@@ -67,11 +75,40 @@ from pqc_bench.engine.record import (
 from pqc_bench.engine.transport import Transport
 from pqc_bench.mlkem.kem import (
     MLKEM768,
+    MLKEM1024,
     decaps as mlkem_decaps,
     encaps as mlkem_encaps,
     keygen as mlkem_keygen,
 )
 from pqc_bench.tls.certs import CertChain
+
+# Groups that use each key type
+_X25519_GROUPS = {'X25519', 'X25519MLKEM768'}
+_P256_GROUPS = {'secp256r1', 'SecP256r1MLKEM768'}
+_P384_GROUPS = {'secp384r1', 'SecP384r1MLKEM1024'}
+_MLKEM768_GROUPS = {'MLKEM768', 'X25519MLKEM768', 'SecP256r1MLKEM768'}
+_MLKEM1024_GROUPS = {'MLKEM1024', 'SecP384r1MLKEM1024'}
+
+# MLKEM CT sizes for hybrid parsing
+_MLKEM768_CT_SIZE = 1088
+_MLKEM1024_CT_SIZE = 1568
+_MLKEM768_EK_SIZE = 1184
+_MLKEM1024_EK_SIZE = 1568
+
+
+def _ec_public_bytes(key: ec.EllipticCurvePrivateKey) -> bytes:
+    """Uncompressed EC public key bytes."""
+    return key.public_key().public_bytes(
+        serialization.Encoding.X962,
+        serialization.PublicFormat.UncompressedPoint,
+    )
+
+
+def _ec_peer_key(
+    curve: ec.EllipticCurve, data: bytes,
+) -> ec.EllipticCurvePublicKey:
+    """Load an EC public key from uncompressed point bytes."""
+    return ec.EllipticCurvePublicKey.from_encoded_point(curve, data)
 
 
 @dataclass
@@ -96,6 +133,8 @@ class Handshake:
         cert_chain: CertChain | None = None,
         mutators: dict | None = None,
         split_client_hello: int | None = None,
+        key_share_groups: list[str] | None = None,
+        padding: int | None = None,
     ) -> None:
         self.transport = transport
         self.role = role
@@ -103,6 +142,8 @@ class Handshake:
         self.cert_chain = cert_chain
         self.mutators = mutators or {}
         self.split_client_hello = split_client_hello
+        self.key_share_groups = key_share_groups
+        self.padding = padding
 
     def execute(self) -> HandshakeResult:
         """Run the handshake and return the result."""
@@ -163,23 +204,47 @@ class Handshake:
 
     def _execute_client(self) -> HandshakeResult:
         c2s = s2c = 0
-        x25519_kp = mlkem_ek = mlkem_dk = None
-        key_share_entries: list[tuple[int, bytes]] = []
+
+        # Determine which groups get key shares
+        share_groups = self.key_share_groups or self.groups
 
         # (a) Generate key material
-        for g in self.groups:
-            if g in ('X25519', 'X25519MLKEM768') and x25519_kp is None:
-                x25519_kp = X25519KeyPair.generate()
-            if g in ('MLKEM768', 'X25519MLKEM768') and mlkem_ek is None:
-                mlkem_ek, mlkem_dk = mlkem_keygen(MLKEM768)
+        x25519_kp = None
+        p256_key = p384_key = None
+        mlkem768_ek = mlkem768_dk = None
+        mlkem1024_ek = mlkem1024_dk = None
 
-        for g in self.groups:
+        for g in share_groups:
+            if g in _X25519_GROUPS and x25519_kp is None:
+                x25519_kp = X25519KeyPair.generate()
+            if g in _P256_GROUPS and p256_key is None:
+                p256_key = ec.generate_private_key(ec.SECP256R1())
+            if g in _P384_GROUPS and p384_key is None:
+                p384_key = ec.generate_private_key(ec.SECP384R1())
+            if g in _MLKEM768_GROUPS and mlkem768_ek is None:
+                mlkem768_ek, mlkem768_dk = mlkem_keygen(MLKEM768)
+            if g in _MLKEM1024_GROUPS and mlkem1024_ek is None:
+                mlkem1024_ek, mlkem1024_dk = mlkem_keygen(MLKEM1024)
+
+        # (b) Build key share entries
+        key_share_entries: list[tuple[int, bytes]] = []
+        for g in share_groups:
             gid = GROUP_IDS[g]
             if g == 'X25519MLKEM768':
-                share = mlkem_ek + x25519_kp.public_bytes()
+                share = mlkem768_ek + x25519_kp.public_bytes()
+            elif g == 'SecP256r1MLKEM768':
+                share = mlkem768_ek + _ec_public_bytes(p256_key)
+            elif g == 'SecP384r1MLKEM1024':
+                share = mlkem1024_ek + _ec_public_bytes(p384_key)
             elif g == 'MLKEM768':
-                share = mlkem_ek
-            else:
+                share = mlkem768_ek
+            elif g == 'MLKEM1024':
+                share = mlkem1024_ek
+            elif g == 'secp256r1':
+                share = _ec_public_bytes(p256_key)
+            elif g == 'secp384r1':
+                share = _ec_public_bytes(p384_key)
+            else:  # X25519
                 share = x25519_kp.public_bytes()
             if 'key_share' in self.mutators:
                 share = self.mutators['key_share'](share)
@@ -198,6 +263,9 @@ class Handshake:
             + build_supported_versions_ch()
             + build_key_share_ch(key_share_entries)
         )
+        if self.padding:
+            exts += build_padding(self.padding)
+
         ch_msg = build_client_hello(
             os.urandom(32), os.urandom(32), [0x1301], exts,
         )
@@ -236,19 +304,59 @@ class Handshake:
 
         # (j) Parse SH extensions
         sh_exts = parse_extensions(sh_parsed['extensions_data'])
+
+        # Check for HelloRetryRequest
+        if sh_parsed['random'] == HRR_SENTINEL_RANDOM:
+            hrr_ext = sh_exts.get(EXT_KEY_SHARE, b'')
+            requested_group = 'unknown'
+            if len(hrr_ext) >= 2:
+                gid = struct.unpack('>H', hrr_ext[:2])[0]
+                requested_group = GROUP_NAMES.get(
+                    gid, f'unknown(0x{gid:04x})',
+                )
+            return HandshakeResult(
+                success=True,
+                negotiated_group=f'HRR:{requested_group}',
+                server_sigalg=None,
+                client_to_server_bytes=c2s,
+                server_to_client_bytes=s2c,
+            )
+
         gid, srv_share = parse_key_share_sh(sh_exts[EXT_KEY_SHARE])
         neg_group = GROUP_NAMES.get(gid, f'unknown(0x{gid:04x})')
 
         # (k) Shared secret
         if gid == GROUP_X25519MLKEM768:
-            mlkem_ct = srv_share[:1088]
-            x25519_pk = srv_share[1088:]
-            m_ss = mlkem_decaps(mlkem_dk, mlkem_ct, MLKEM768)
+            mlkem_ct = srv_share[:_MLKEM768_CT_SIZE]
+            x25519_pk = srv_share[_MLKEM768_CT_SIZE:]
+            m_ss = mlkem_decaps(mlkem768_dk, mlkem_ct, MLKEM768)
             x_ss = x25519_kp.exchange(x25519_pk)
             ss = compute_hybrid_shared_secret(m_ss, x_ss)
+        elif gid == GROUP_SECP256R1MLKEM768:
+            mlkem_ct = srv_share[:_MLKEM768_CT_SIZE]
+            ecdh_pk_bytes = srv_share[_MLKEM768_CT_SIZE:]
+            m_ss = mlkem_decaps(mlkem768_dk, mlkem_ct, MLKEM768)
+            peer_pk = _ec_peer_key(ec.SECP256R1(), ecdh_pk_bytes)
+            e_ss = p256_key.exchange(ec.ECDH(), peer_pk)
+            ss = compute_hybrid_shared_secret(m_ss, e_ss)
+        elif gid == GROUP_SECP384R1MLKEM1024:
+            mlkem_ct = srv_share[:_MLKEM1024_CT_SIZE]
+            ecdh_pk_bytes = srv_share[_MLKEM1024_CT_SIZE:]
+            m_ss = mlkem_decaps(mlkem1024_dk, mlkem_ct, MLKEM1024)
+            peer_pk = _ec_peer_key(ec.SECP384R1(), ecdh_pk_bytes)
+            e_ss = p384_key.exchange(ec.ECDH(), peer_pk)
+            ss = compute_hybrid_shared_secret(m_ss, e_ss)
         elif gid == GROUP_MLKEM768:
-            ss = mlkem_decaps(mlkem_dk, srv_share, MLKEM768)
-        else:
+            ss = mlkem_decaps(mlkem768_dk, srv_share, MLKEM768)
+        elif gid == GROUP_MLKEM1024:
+            ss = mlkem_decaps(mlkem1024_dk, srv_share, MLKEM1024)
+        elif gid == GROUP_SECP256R1:
+            peer_pk = _ec_peer_key(ec.SECP256R1(), srv_share)
+            ss = p256_key.exchange(ec.ECDH(), peer_pk)
+        elif gid == GROUP_SECP384R1:
+            peer_pk = _ec_peer_key(ec.SECP384R1(), srv_share)
+            ss = p384_key.exchange(ec.ECDH(), peer_pk)
+        else:  # X25519
             ss = x25519_kp.exchange(srv_share)
 
         # (l-m) Handshake keys
@@ -368,7 +476,7 @@ class Handshake:
         # (d) Shared secret
         cs = client_shares[sel_gid]
         if sel_group == 'X25519MLKEM768':
-            ek, x_pk = cs[:1184], cs[1184:]
+            ek, x_pk = cs[:_MLKEM768_EK_SIZE], cs[_MLKEM768_EK_SIZE:]
             m_ss, m_ct = mlkem_encaps(ek, MLKEM768)
             sx = X25519KeyPair.generate()
             x_ss = sx.exchange(x_pk)
@@ -376,11 +484,47 @@ class Handshake:
                 m_ct = self.mutators['ciphertext'](m_ct)
             srv_share = m_ct + sx.public_bytes()
             ss = compute_hybrid_shared_secret(m_ss, x_ss)
+        elif sel_group == 'SecP256r1MLKEM768':
+            ek = cs[:_MLKEM768_EK_SIZE]
+            ecdh_pk_bytes = cs[_MLKEM768_EK_SIZE:]
+            m_ss, m_ct = mlkem_encaps(ek, MLKEM768)
+            peer_pk = _ec_peer_key(ec.SECP256R1(), ecdh_pk_bytes)
+            sx = ec.generate_private_key(ec.SECP256R1())
+            e_ss = sx.exchange(ec.ECDH(), peer_pk)
+            if 'ciphertext' in self.mutators:
+                m_ct = self.mutators['ciphertext'](m_ct)
+            srv_share = m_ct + _ec_public_bytes(sx)
+            ss = compute_hybrid_shared_secret(m_ss, e_ss)
+        elif sel_group == 'SecP384r1MLKEM1024':
+            ek = cs[:_MLKEM1024_EK_SIZE]
+            ecdh_pk_bytes = cs[_MLKEM1024_EK_SIZE:]
+            m_ss, m_ct = mlkem_encaps(ek, MLKEM1024)
+            peer_pk = _ec_peer_key(ec.SECP384R1(), ecdh_pk_bytes)
+            sx = ec.generate_private_key(ec.SECP384R1())
+            e_ss = sx.exchange(ec.ECDH(), peer_pk)
+            if 'ciphertext' in self.mutators:
+                m_ct = self.mutators['ciphertext'](m_ct)
+            srv_share = m_ct + _ec_public_bytes(sx)
+            ss = compute_hybrid_shared_secret(m_ss, e_ss)
         elif sel_group == 'MLKEM768':
             m_ss, m_ct = mlkem_encaps(cs, MLKEM768)
             srv_share = m_ct
             ss = m_ss
-        else:
+        elif sel_group == 'MLKEM1024':
+            m_ss, m_ct = mlkem_encaps(cs, MLKEM1024)
+            srv_share = m_ct
+            ss = m_ss
+        elif sel_group == 'secp256r1':
+            peer_pk = _ec_peer_key(ec.SECP256R1(), cs)
+            sx = ec.generate_private_key(ec.SECP256R1())
+            ss = sx.exchange(ec.ECDH(), peer_pk)
+            srv_share = _ec_public_bytes(sx)
+        elif sel_group == 'secp384r1':
+            peer_pk = _ec_peer_key(ec.SECP384R1(), cs)
+            sx = ec.generate_private_key(ec.SECP384R1())
+            ss = sx.exchange(ec.ECDH(), peer_pk)
+            srv_share = _ec_public_bytes(sx)
+        else:  # X25519
             sx = X25519KeyPair.generate()
             ss = sx.exchange(cs)
             srv_share = sx.public_bytes()
