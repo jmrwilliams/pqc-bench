@@ -17,7 +17,7 @@ from click.testing import CliRunner
 
 from pqc_bench.cli import main
 from pqc_bench.probe import ALL_GROUPS
-from pqc_bench.probe.lab import make_lab_server
+from pqc_bench.probe.lab import make_lab_transport
 # Import the module, not individual functions, so pytest doesn't collect
 # the probe test_ functions as pytest test cases.
 from pqc_bench.probe import tests as probe_tests
@@ -29,9 +29,9 @@ from pqc_bench.tls.certs import ecdsa_chain, mldsa65_chain
 # ---------------------------------------------------------------------------
 
 def _make_server_fn(chain):
-    """Return a make_server_fn that passes groups through to make_lab_server."""
+    """A lab connector: each call builds a server configured with the given groups."""
     def make_server(groups_arg=None):
-        return make_lab_server(chain, groups=groups_arg)
+        return make_lab_transport(chain, groups=groups_arg)
     return make_server
 
 
@@ -42,7 +42,7 @@ def _make_config_server_fn(chain, config_groups):
     the per-attempt group argument from the sweep function.
     """
     def make_server(groups_arg=None):
-        return make_lab_server(chain, groups=config_groups)
+        return make_lab_transport(chain, groups=config_groups)
     return make_server
 
 
@@ -136,13 +136,13 @@ def test_group_negotiation_pinned_groups_config():
 # ---------------------------------------------------------------------------
 
 def test_hrr_detects_classical_acceptance():
-    """HRR test passes — may detect HRR or accept X25519 (openssl#34325)."""
+    """OpenSSL 3.5 takes X25519 without HRR (openssl#34325): flagged, not passed."""
     chain = ecdsa_chain()
     result = probe_tests.test_hrr(_make_server_fn(chain), chain)
 
-    assert result.passed is True
-    # OpenSSL 3.5 may accept X25519 without HRR (openssl#34325)
-    assert isinstance(result.metadata.get('hrr_detected'), bool)
+    assert result.metadata.get('hrr_detected') is False
+    assert result.passed is None
+    assert 'downgrade' in result.detail
 
 
 # ---------------------------------------------------------------------------
@@ -231,7 +231,8 @@ def test_tls12_identifies_acceptance():
     chain = ecdsa_chain()
     result = probe_tests.test_tls12_fallback(chain)
 
-    assert result.passed is True
+    assert result.passed is None            # flagged, as for a live target
+    assert result.metadata['tls12_accepted'] is True
     assert 'TLS 1.2' in result.detail
 
 
@@ -363,3 +364,206 @@ def test_scope_gating_refuses_missing_scope_file():
         '--scope', '/nonexistent/scope.yaml',
     ])
     assert result.exit_code != 0
+
+
+# ---------------------------------------------------------------------------
+# Live targets (real TCP, against an OpenSSL server on loopback)
+# ---------------------------------------------------------------------------
+
+import socket  # noqa: E402
+import threading  # noqa: E402
+
+from pqc_bench.engine.scope import ScopeConfig, ScopeError  # noqa: E402
+from pqc_bench.probe.live import LiveConnector, parse_target  # noqa: E402
+from pqc_bench.probe.runner import TargetUnreachable, run_probe  # noqa: E402
+
+ALL8 = 'X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024:MLKEM768:MLKEM1024:X25519:secp256r1:secp384r1'
+
+
+class _LiveServer:
+    """An OpenSSL TLS server on 127.0.0.1 that handshakes every connection."""
+
+    def __init__(self, groups: str | None = ALL8, tls12: bool = False,
+                 dies_on_error: bool = False):
+        # dies_on_error: after the first failed handshake, accept TCP and
+        # close at once, like a proxy in front of a crashed backend.
+        self.dies_on_error = dies_on_error
+        self.dead = False
+        chain = ecdsa_chain()
+        tmp = Path(tempfile.mkdtemp(prefix='pqclive_'))
+        (tmp / 'chain.pem').write_bytes(chain.chain_pem)
+        (tmp / 'key.pem').write_bytes(chain.leaf_key_pem)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2 if tls12 else ssl.TLSVersion.TLSv1_3
+        ctx.load_cert_chain(str(tmp / 'chain.pem'), str(tmp / 'key.pem'))
+        shutil.rmtree(tmp, ignore_errors=True)
+        if groups:
+            ctx.set_groups(groups)
+        ctx.num_tickets = 0
+        self.ctx = ctx
+        self.sock = socket.create_server(('127.0.0.1', 0))
+        self.port = self.sock.getsockname()[1]
+        self.stop = False
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    def _serve(self):
+        self.sock.settimeout(0.2)
+        while not self.stop:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                continue
+            threading.Thread(target=self._one, args=(conn,), daemon=True).start()
+
+    def _one(self, conn):
+        conn.settimeout(5)
+        if self.dead:
+            conn.close()
+            return
+        try:
+            with self.ctx.wrap_socket(conn, server_side=True) as tls:
+                tls.recv(1)              # wait for the client to finish or leave
+        except ssl.SSLError:
+            if self.dies_on_error:
+                self.dead = True
+        except OSError:
+            pass
+
+    def close(self):
+        self.stop = True
+        self.thread.join(2)
+        self.sock.close()
+
+
+@pytest.fixture
+def live_server():
+    servers = []
+
+    def start(**kw):
+        s = _LiveServer(**kw)
+        servers.append(s)
+        return s
+    yield start
+    for s in servers:
+        s.close()
+
+
+def _by_name(result):
+    return {t.test_name: t for t in result.test_results}
+
+
+def test_live_probe_full_server(live_server):
+    srv = live_server()
+    r = _by_name(run_probe(f'127.0.0.1:{srv.port}', timeout=5))
+    assert r['group_negotiation'].metadata['supported_groups'] == ALL_GROUPS or \
+        sorted(r['group_negotiation'].metadata['supported_groups']) == sorted(ALL_GROUPS)
+    assert r['split_clienthello'].passed is True
+    assert r['modulus_check'].passed is True
+    assert r['wrong_length'].passed is True
+    assert r['flight_size'].passed is True
+    assert r['flight_size'].server_to_client_bytes > 1000
+    # The chain came from the server over the wire: our ECDSA test CA + leaf.
+    assert len(r['p256_ca_detection'].metadata['p256_certs']) == 2
+    # TLS 1.3-only server: 1.2 refused is a pass.
+    assert r['tls12_fallback'].passed is True
+    # OpenSSL 3.5 takes the X25519 share without HRR: flagged as a downgrade.
+    assert r['hrr'].metadata['hrr_detected'] is False
+    assert r['hrr'].passed is None
+
+
+def test_live_probe_pq_only_server_skips_what_does_not_apply(live_server):
+    srv = live_server(groups='MLKEM1024')
+    r = _by_name(run_probe(f'127.0.0.1:{srv.port}', timeout=5))
+    assert r['group_negotiation'].metadata['supported_groups'] == ['MLKEM1024']
+    # No X25519MLKEM768 -> HRR test can't apply; no ML-KEM-768 -> modulus can't.
+    assert r['hrr'].metadata.get('skipped') is True
+    assert r['modulus_check'].metadata.get('skipped') is True
+    # Truncation still tested on MLKEM1024; all-zero X25519 not applicable.
+    assert r['wrong_length'].passed is True
+    assert 'allzero_rejected' not in r['wrong_length'].metadata
+    assert r['flight_size'].metadata['group'] == 'MLKEM1024'
+    assert r['flight_size'].passed is True
+
+
+def test_live_probe_flags_tls12(live_server):
+    srv = live_server(tls12=True)
+    r = _by_name(run_probe(f'127.0.0.1:{srv.port}', timeout=5))
+    assert r['tls12_fallback'].passed is None
+    assert r['tls12_fallback'].metadata['tls12_accepted'] is True
+
+
+def test_live_probe_terminal_output_shows_skips(live_server):
+    from pqc_bench.probe.output import format_terminal
+    srv = live_server(groups='MLKEM1024')
+    out = format_terminal(run_probe(f'127.0.0.1:{srv.port}', timeout=5))
+    assert '\u2796 hrr' in out
+    assert 'skipped' in out
+
+
+def test_live_probe_refuses_non_loopback_without_scope():
+    # 192.0.2.1 is TEST-NET-1: never routable, and we must not even try.
+    with pytest.raises(ScopeError):
+        LiveConnector('192.0.2.1', 443, None)
+    with pytest.raises(ScopeError):
+        LiveConnector('192.0.2.1', 443, ScopeConfig(allow=['198.51.100.0/24']))
+    # Listed: accepted (no connection is made by the constructor).
+    LiveConnector('192.0.2.1', 443, ScopeConfig(allow=['192.0.2.0/24']))
+
+
+def test_cli_probe_scope_and_unreachable(tmp_path):
+    runner = CliRunner()
+    r = runner.invoke(main, ['probe', '192.0.2.1:443'])
+    assert r.exit_code != 0 and 'scope' in r.output.lower()
+    # A loopback port nobody listens on.
+    s = socket.socket()
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+    s.close()
+    r = runner.invoke(main, ['probe', f'127.0.0.1:{port}', '--timeout', '2'])
+    assert r.exit_code != 0 and 'cannot connect' in r.output.lower()
+
+
+def test_cli_probe_live_end_to_end(live_server, tmp_path):
+    srv = live_server()
+    out = tmp_path / 'probe.json'
+    r = CliRunner().invoke(main, ['probe', f'127.0.0.1:{srv.port}', '--json', str(out)])
+    assert r.exit_code == 0, r.output
+    assert '8/8 groups' in r.output
+    data = json.loads(out.read_text(encoding='utf-8'))
+    assert data['metadata']['component']['name'] == f'127.0.0.1:{srv.port}'
+
+
+def test_unreachable_target_raises():
+    s = socket.socket()
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+    s.close()
+    with pytest.raises(TargetUnreachable):
+        run_probe(f'127.0.0.1:{port}', timeout=2)
+
+
+@pytest.mark.parametrize('target,expected', [
+    ('example.com', ('example.com', 443)),
+    ('example.com:8443', ('example.com', 8443)),
+    ('10.0.0.1:443', ('10.0.0.1', 443)),
+    ('[::1]:4433', ('::1', 4433)),
+    ('[::1]', ('::1', 443)),
+    ('::1', ('::1', 443)),
+])
+def test_parse_target(target, expected):
+    assert parse_target(target) == expected
+
+
+def test_crashed_server_is_not_reported_as_rejecting(live_server):
+    # The first malformed handshake "kills" this server; afterwards it
+    # accepts TCP and closes, which on its own looks exactly like a rejection.
+    srv = live_server(groups='MLKEM768:X25519', dies_on_error=True)
+    connect = LiveConnector('127.0.0.1', srv.port, None, timeout=5)
+    r = probe_tests.test_modulus_check(connect, supported=['MLKEM768', 'X25519'])
+    assert r.passed is False
+    assert r.detail.startswith('Inconclusive')
+    assert r.metadata['server_rejected'] is None
+    w = probe_tests.test_wrong_length(connect, supported=['MLKEM768', 'X25519'])
+    assert w.passed is False
+    assert 'inconclusive' in w.detail

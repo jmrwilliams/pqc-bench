@@ -18,23 +18,25 @@ uv sync --extra test
 Find out what a server actually negotiates — not what a scanner says it supports.
 
 ```bash
-pqc-bench probe --lab            # test against local OpenSSL (no network)
-pqc-bench probe target:443 --scope scope.yaml   # test a real endpoint
+pqc-bench probe --lab                           # test against local OpenSSL (no network)
+pqc-bench probe 127.0.0.1:4433                  # a server on this machine
+pqc-bench probe target:443 --scope scope.yaml   # a server you're authorised to test
 ```
 
-Runs 8 tests against each target:
+Runs 8 tests against each target. Here it is against Go's `crypto/tls` server with default settings:
 
 ```
-pqc-bench probe — lab (MemoryBIO)
+$ pqc-bench probe 127.0.0.1:4441
+pqc-bench probe — 127.0.0.1:4441
 
-  ✅ group_negotiation         8/8 groups negotiated successfully
-  ✅ hrr                       Server accepted X25519 without HRR (openssl#34325)
+  ✅ group_negotiation         6/8 groups negotiated successfully
+  ✅ hrr                       Server sent HelloRetryRequest for X25519MLKEM768
   ✅ split_clienthello         Split + padded ClientHello completed
   ✅ modulus_check             Server correctly rejected invalid ML-KEM key (coefficient >= q)
   ✅ wrong_length              Truncated: rejected, All-zero: rejected
-  ⚠️ p256_ca_detection         P-256 keys detected in 2 certificate(s)
-  ✅ flight_size               S→C: 2,318 bytes, C→S: 1,413 bytes
-  ✅ tls12_fallback            TLS 1.2 handshake completed successfully
+  ⚠️ p256_ca_detection         P-256 keys detected in 1 certificate(s)
+  ✅ flight_size               S→C: 1,750 bytes, C→S: 1,395 bytes (X25519MLKEM768)
+  ✅ tls12_fallback            TLS 1.2 refused; TLS 1.3 only
 
   7 passed, 0 failed, 1 flagged — 8 tests
 
@@ -160,7 +162,7 @@ A working example is in [examples/test_my_library.py](examples/test_my_library.p
 
 ## Authorization
 
-`probe` refuses to connect to any target not in an explicit scope file. For in-process testing (`--lab`), no scope file is needed. For real endpoints:
+`probe` refuses to connect to any non-loopback target that isn't in an explicit scope file, and it checks before opening a connection. `--lab` and loopback targets (`localhost`, `127.0.0.1`, `::1`) need no scope file. For anything else:
 
 ```yaml
 # scope.yaml: the hosts you own and are authorised to test
@@ -181,6 +183,7 @@ This is the line between a security tool and an attack tool.
 
 ## Documentation
 
+- [Probe guide](docs/probe-guide.md) — the 8 tests, how to read ✅ ⚠ ❌ ➖ and "inconclusive", scope files, limitations
 - [Assure guide](docs/assure-guide.md) — how the ciphertext-modification test works, how to read it, limitations
 - [Timing guide](docs/timing-guide.md) — 12 tests, methodology, how to read results
 - [TLS guide](docs/tls-guide.md) — 9 configurations, byte counts, scale projections

@@ -289,7 +289,7 @@ def timing(suite: str, samples: int, html_path: str | None,
 @click.option('--json', 'json_path', type=click.Path(), default=None,
               help='Write a CycloneDX JSON report to this file.')
 @click.option('--timeout', type=float, default=10.0, show_default=True,
-              help='Timeout in seconds per test.')
+              help='Timeout in seconds for each connection to a live target.')
 @click.option('--lab', is_flag=True, default=False,
               help='Run against in-process OpenSSL servers (no network).')
 def probe(target: str | None, scope: str | None, html_path: str | None,
@@ -299,9 +299,15 @@ def probe(target: str | None, scope: str | None, html_path: str | None,
     Runs 8 tests covering group negotiation, HRR, split ClientHello,
     invalid ML-KEM keys, flight size, P-256 detection, and TLS 1.2 fallback.
 
+    TARGET is host, host:port or [IPv6]:port (port 443 if omitted).
+    Loopback targets need nothing else; any other host must be listed in
+    a scope file passed with --scope.
+
     \b
     Examples:
       pqc-bench probe --lab                          # test against local OpenSSL
+      pqc-bench probe 127.0.0.1:4433                 # a server on this machine
+      pqc-bench probe example.com --scope scope.yaml # a server you're authorised to test
       pqc-bench probe --lab --json report.json       # CycloneDX JSON output
       pqc-bench probe --lab --html report.html       # self-contained HTML report
     """
@@ -313,21 +319,16 @@ def probe(target: str | None, scope: str | None, html_path: str | None,
     else:
         if not target:
             raise click.UsageError('TARGET is required unless --lab is used.')
-
-        # Scope check for non-loopback targets
-        import ipaddress
-        host = target.rsplit(':', 1)[0] if ':' in target else target
-        is_loopback = host in ('localhost', '127.0.0.1', '::1')
-        if not is_loopback:
-            try:
-                is_loopback = ipaddress.ip_address(host).is_loopback
-            except ValueError:
-                pass
-        if not is_loopback and not scope:
-            raise click.UsageError(
-                'Non-loopback targets require --scope <path-to-scope-file>.'
-            )
-        result = run_probe(target, scope_path=scope, timeout=timeout)
+        from pqc_bench.engine.scope import ScopeError
+        from pqc_bench.probe.runner import TargetUnreachable
+        try:
+            result = run_probe(target, scope_path=scope, timeout=timeout)
+        except ScopeError as e:
+            raise click.UsageError(f'{e} See "Authorization" in the README.')
+        except ValueError as e:
+            raise click.UsageError(str(e))
+        except TargetUnreachable as e:
+            raise click.ClickException(str(e))
 
     click.echo(format_terminal(result))
 

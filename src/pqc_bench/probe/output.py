@@ -97,26 +97,41 @@ def to_cyclonedx_json(result: ProbeResult) -> str:
 # (b) Self-contained HTML
 # ---------------------------------------------------------------------------
 
-def _result_icon(tr: ProbeTestResult) -> str:
+def _status(tr: ProbeTestResult) -> str:
+    """'skip' (test not applicable to this server), 'flag', 'pass' or 'fail'."""
+    if tr.metadata.get('skipped'):
+        return 'skip'
     if tr.passed is None:
-        return '\u26a0\ufe0f'  # ⚠️
-    return '\u2705' if tr.passed else '\u274c'
+        return 'flag'
+    return 'pass' if tr.passed else 'fail'
+
+
+_ICONS = {
+    'pass': '\u2705', 'fail': '\u274c', 'flag': '\u26a0\ufe0f', 'skip': '\u2796',
+}
+
+
+def _result_icon(tr: ProbeTestResult) -> str:
+    return _ICONS[_status(tr)]
 
 
 def _result_class(tr: ProbeTestResult) -> str:
-    if tr.passed is None:
-        return 'warn'
-    return 'pass' if tr.passed else 'fail'
+    return {'flag': 'warn', 'skip': 'skip'}.get(_status(tr), _status(tr))
+
+
+def _summary(result: ProbeResult) -> str:
+    counts = {k: 0 for k in _ICONS}
+    for t in result.test_results:
+        counts[_status(t)] += 1
+    text = f"{counts['pass']} passed, {counts['fail']} failed, {counts['flag']} flagged"
+    if counts['skip']:
+        text += f", {counts['skip']} skipped"
+    return text
 
 
 def to_html(result: ProbeResult) -> str:
     """Generate a self-contained HTML report with inline CSS."""
     now = result.timestamp
-
-    # Summary counts
-    n_pass = sum(1 for t in result.test_results if t.passed is True)
-    n_fail = sum(1 for t in result.test_results if t.passed is False)
-    n_flag = sum(1 for t in result.test_results if t.passed is None)
 
     # Build result rows
     rows = ''
@@ -177,6 +192,7 @@ th { color: #666; font-weight: 500; background: #fafafa; }
 tr.pass td:first-child { color: #2e7d32; }
 tr.fail td:first-child { color: #c62828; }
 tr.warn td:first-child { color: #f57f17; }
+tr.skip td { color: #888; }
 ul { margin: 8px 0 8px 20px; }
 li.supported { color: #2e7d32; }
 li.unsupported { color: #c62828; }
@@ -201,7 +217,7 @@ li.unsupported { color: #c62828; }
   <div class="disclaimer">{result.capability_statement}</div>
 
   <div class="summary">
-    {n_pass} passed, {n_fail} failed, {n_flag} flagged
+    {_summary(result)}
     &mdash; {len(result.test_results)} tests total
   </div>
 
@@ -236,24 +252,10 @@ def format_terminal(result: ProbeResult) -> str:
     lines.append('')
 
     for tr in result.test_results:
-        if tr.passed is True:
-            icon = '\u2705'
-        elif tr.passed is False:
-            icon = '\u274c'
-        else:
-            icon = '\u26a0\ufe0f'
-        lines.append(f'  {icon} {tr.test_name:25s} {tr.detail}')
-
-    # Summary
-    n_pass = sum(1 for t in result.test_results if t.passed is True)
-    n_fail = sum(1 for t in result.test_results if t.passed is False)
-    n_flag = sum(1 for t in result.test_results if t.passed is None)
+        lines.append(f'  {_result_icon(tr)} {tr.test_name:25s} {tr.detail}')
 
     lines.append('')
-    lines.append(
-        f'  {n_pass} passed, {n_fail} failed, {n_flag} flagged'
-        f' \u2014 {len(result.test_results)} tests'
-    )
+    lines.append(f'  {_summary(result)} \u2014 {len(result.test_results)} tests')
     lines.append('')
     lines.append(f'  {result.capability_statement}')
     lines.append('')

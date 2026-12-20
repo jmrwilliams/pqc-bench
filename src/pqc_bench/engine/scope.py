@@ -14,6 +14,16 @@ class ScopeError(Exception):
     """Raised when a target host is not in the allowed scope."""
 
 
+def is_loopback(host: str) -> bool:
+    """True for localhost and loopback IP literals (no scope file needed)."""
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 # MemoryBIO transport operates entirely in-process — no network I/O
 # is performed, so scope gating is not required.
 MEMORBIO_BYPASS = (

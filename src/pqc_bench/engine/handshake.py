@@ -115,6 +115,18 @@ def _ec_peer_key(
     return ec.EllipticCurvePublicKey.from_encoded_point(curve, data)
 
 
+def _split_records(data: bytes) -> tuple[list[tuple[int, bytes]], bytes]:
+    """Split *data* into complete TLS records and the trailing partial one."""
+    records: list[tuple[int, bytes]] = []
+    while len(data) >= 5:
+        length = int.from_bytes(data[3:5], 'big')
+        if len(data) < 5 + length:
+            break
+        ct, payload, data = parse_record(data)
+        records.append((ct, payload))
+    return records, data
+
+
 @dataclass
 class HandshakeResult:
     """Outcome of a TLS 1.3 handshake attempt."""
@@ -153,6 +165,7 @@ class Handshake:
         key_share_groups: list[str] | None = None,
         padding: int | None = None,
         decaps_fn=None,
+        server_name: str | None = 'localhost',
     ) -> None:
         self.transport = transport
         self.role = role
@@ -167,6 +180,9 @@ class Handshake:
         # implementations (e.g. a truncated ciphertext comparison) to build a
         # client that `assure` must flag.
         self._decaps = decaps_fn or mlkem_decaps
+        # SNI the client sends; None sends no server_name extension (RFC 6066
+        # forbids IP literals there, so live probes of an IP pass None).
+        self.server_name = server_name
 
     def execute(self) -> HandshakeResult:
         """Run the handshake and return the result."""
@@ -276,7 +292,7 @@ class Handshake:
         # (c-d) Build ClientHello
         gids = [GROUP_IDS[g] for g in self.groups]
         exts = (
-            build_server_name('localhost')
+            (build_server_name(self.server_name) if self.server_name else b'')
             + build_supported_groups(gids)
             + build_signature_algorithms([
                 SIG_ECDSA_SECP256R1_SHA256,
@@ -310,20 +326,35 @@ class Handshake:
         resp = self._recv()
         s2c += len(resp)
 
-        # (i) Parse records
-        remaining = resp
+        # (i) Parse records.  Over TCP a flight can arrive in pieces, so a
+        # trailing partial record is kept in `pending` for the next read.
         sh_parsed = None
+        server_alert = None
         enc_payloads: list[bytes] = []
-        while remaining:
-            ct, payload, remaining = parse_record(remaining)
+        records, pending = _split_records(resp)
+        for ct, payload in records:
             if ct == ContentType.CHANGE_CIPHER_SPEC:
                 continue
+            if ct == ContentType.ALERT and sh_parsed is None and len(payload) >= 2:
+                server_alert = payload[1]
+                break
             if ct == ContentType.HANDSHAKE and sh_parsed is None:
                 _, sh_body, _ = parse_handshake(payload)
                 sh_parsed = parse_server_hello(sh_body)
                 transcript.update(payload)
             elif ct == ContentType.APPLICATION_DATA:
                 enc_payloads.append(payload)
+        if sh_parsed is None:
+            if server_alert is not None:
+                error = f'Server sent alert {server_alert}'
+            elif not resp:
+                error = 'Server closed the connection without responding'
+            else:
+                error = 'No ServerHello received'
+            return HandshakeResult(
+                success=False, error=error,
+                client_to_server_bytes=c2s, server_to_client_bytes=s2c,
+            )
 
         # (j) Parse SH extensions
         sh_exts = parse_extensions(sh_parsed['extensions_data'])
@@ -426,30 +457,35 @@ class Handshake:
                 if mt == HandshakeType.CERTIFICATE_VERIFY and len(mp) >= 2:
                     sigalg_id = struct.unpack('>H', mp[:2])[0]
 
-        # (o) Extra recv round if Finished not found
-        if srv_fin is None:
+        # (o) Keep reading until the server Finished arrives.  A large
+        # flight (ML-DSA certificates) can exceed the TCP initial window and
+        # arrive a round trip later, in more than one piece.
+        for _ in range(8):
+            if srv_fin is not None:
+                break
             extra = self._recv()
-            if extra:
-                s2c += len(extra)
-                rem2 = extra
-                while rem2:
-                    ct, payload, rem2 = parse_record(rem2)
-                    if ct != ContentType.APPLICATION_DATA:
-                        continue
-                    inner_ct, pt = decrypt_server(payload, seq)
-                    seq += 1
-                    if inner_ct != ContentType.HANDSHAKE:
-                        continue
-                    hr = pt
-                    while hr:
-                        mt, mp, hr = parse_handshake(hr)
-                        if mt == HandshakeType.FINISHED:
-                            hash_before_fin = transcript.current_hash()
-                            srv_fin = mp
-                        full = bytes([mt]) + len(mp).to_bytes(3, 'big') + mp
-                        transcript.update(full)
-                        if mt == HandshakeType.CERTIFICATE_VERIFY and len(mp) >= 2:
-                            sigalg_id = struct.unpack('>H', mp[:2])[0]
+            if not extra:
+                break
+            s2c += len(extra)
+            more, pending = _split_records(pending + extra)
+            for ct, payload in more:
+                if ct != ContentType.APPLICATION_DATA:
+                    continue
+                inner_ct, pt = decrypt_server(payload, seq)
+                seq += 1
+                if inner_ct != ContentType.HANDSHAKE:
+                    continue
+                hr = pt
+                while hr:
+                    mt, mp, hr = parse_handshake(hr)
+                    if mt == HandshakeType.FINISHED:
+                        hash_before_fin = transcript.current_hash()
+                        srv_fin = mp
+                    full = bytes([mt]) + len(mp).to_bytes(3, 'big') + mp
+                    transcript.update(full)
+                    if mt == HandshakeType.CERTIFICATE_VERIFY and len(mp) >= 2:
+                        sigalg_id = struct.unpack('>H', mp[:2])[0]
+
 
         # (p) Verify server Finished
         sfk = derive_finished_key(s_hs)

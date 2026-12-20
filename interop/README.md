@@ -2,10 +2,11 @@
 
 This directory holds the clients and servers we used to check `pqc-bench` against TLS implementations other than OpenSSL, and the results. Everything runs in Docker except Chrome, which runs from its normal install.
 
-Two things are checked:
+Three things are checked:
 
 1. **The engine speaks each group correctly.** The engine, as a client, completes a handshake with each library's server for every ML-KEM group that library offers. As a server it completes the unmodified control handshakes in step 2.
 2. **`assure client` gets the right answer.** A full sweep (`--positions all`, every ciphertext byte) against each library's client. Current releases should pass. wolfSSL 5.9.1, which has the AVX2 comparison bug (CVE-2026-10097), should fail with the exact bytes it skips.
+3. **`probe` works against real servers.** All 8 tests against each library's server in its default configuration.
 
 ## Results
 
@@ -42,7 +43,35 @@ The engine as a client completed handshakes with every group each server offers:
 
 Go doesn't implement pure MLKEM768. BoringSSL doesn't implement the NIST-curve hybrids or pure MLKEM768. wolfSSL needs `--enable-tls-mlkem-standalone` for the pure ML-KEM groups.
 
-**Not covered:** rustls, NSS/Firefox, Safari, Java, any ARM CPU (wolfSSL's NEON bug, CVE-2026-6330, is untested), and `pqc-bench probe` against these servers, because `probe` only supports `--lab` today.
+### `probe` against each server, default configuration
+
+| Server | Groups | HRR | Malformed keys | TLS 1.2 | Summary |
+|---|---|---|---|---|---|
+| Go 1.27.5 | 6/8 | ✅ asks for the hybrid | ✅ rejected | ✅ refused | 7 passed, 1 flagged (self-signed P-256 cert) |
+| BoringSSL `f825229` | 4/8 | ✅ asks for the hybrid | ✅ rejected | ⚠ accepted | 6 passed, 2 flagged |
+| wolfSSL master, example server | 8/8 | ⚠ takes X25519 without asking | ❌ inconclusive | ⚠ accepted | 3 passed, 2 failed, 3 flagged |
+
+The groups each server negotiates by default: Go has everything except MLKEM768 and MLKEM1024; BoringSSL has X25519MLKEM768, X25519, secp256r1 and secp384r1.
+
+The wolfSSL row reports the example program, not the library. `examples/server/server` exits after any failed handshake, so it was run in a restart loop. Each malformed-key test still kills it, and the probe's follow-up valid handshake arrives before it's back. The probe can't tell that from a crash, so it reports **inconclusive** rather than "rejected". That's the intended reading ([decision 021](../docs/decisions.md)): before that check existed, the probe reported "rejected" against a server that was no longer running. Testing wolfSSL's actual key validation needs a server built on the library that keeps running after a failed handshake.
+
+```
+$ pqc-bench probe 127.0.0.1:4443
+pqc-bench probe — 127.0.0.1:4443
+
+  ✅ group_negotiation         8/8 groups negotiated successfully
+  ⚠️ hrr                       Server accepted X25519 without asking for X25519MLKEM768: silent downgrade (see openssl#34325)
+  ✅ split_clienthello         Split + padded ClientHello completed
+  ❌ modulus_check             Inconclusive: invalid ML-KEM key failed, but the server stopped completing valid handshakes afterwards, so the failure may be a crash rather than a rejection
+  ❌ wrong_length              Truncated: inconclusive, All-zero: inconclusive (the server stopped completing valid handshakes afterwards, so the failure may be a crash rather than a rejection)
+  ⚠️ p256_ca_detection         P-256 keys detected in 1 certificate(s)
+  ✅ flight_size               S→C: 2,124 bytes, C→S: 1,395 bytes (X25519MLKEM768)
+  ⚠️ tls12_fallback            Endpoint accepts TLS 1.2 (classical key exchange only on that path)
+
+  3 passed, 2 failed, 3 flagged — 8 tests
+```
+
+**Not covered:** rustls, NSS/Firefox, Safari, Java, and any ARM CPU (wolfSSL's NEON bug, CVE-2026-6330, is untested).
 
 ## Reproducing
 
@@ -102,6 +131,26 @@ docker stop srv
 ```
 
 The BoringSSL server is `pqc-interop-boringssl server -accept 4434 -curves MLKEM1024 -min-version tls1.3 -loop`. The wolfSSL server is `docker run -w /wolfssl ... pqc-interop-wolfssl server -v 4 -b -i -p 4434 --pqc ML_KEM_1024 -c certs/server-ecc.pem -k certs/ecc-key.pem -d`.
+
+### `probe` against a library's server
+
+Start the server with its default groups, then probe it. Loopback needs no scope file.
+
+```bash
+docker run -d --rm --name srv -p 127.0.0.1:4441:4441 pqc-interop-go server 4441 default
+pqc-bench probe 127.0.0.1:4441
+docker stop srv
+
+docker run -d --rm --name srv -p 127.0.0.1:4442:4442 pqc-interop-boringssl server -accept 4442 -loop
+pqc-bench probe 127.0.0.1:4442
+docker stop srv
+
+# wolfSSL's example server exits after a failed handshake; restart it in a loop
+docker run -d --rm --name srv -w /wolfssl -p 127.0.0.1:4443:4443 pqc-interop-wolfssl \
+  sh -c 'while true; do server -b -i -p 4443 -c certs/server-ecc.pem -k certs/ecc-key.pem -d -v d; done'
+pqc-bench probe 127.0.0.1:4443
+docker stop srv
+```
 
 ## What we learned running these
 

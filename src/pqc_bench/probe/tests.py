@@ -1,8 +1,19 @@
 """All 8 probe tests for TLS capability detection.
 
-Each function returns a ProbeTestResult. Test functions accept either
-a make_server callable (for engine-based tests) or just a CertChain
-(for tests that use Python ssl directly).
+The handshake tests take a *connect* callable: ``connect(server_groups)``
+returns a fresh :class:`~pqc_bench.engine.transport.Transport` to the
+server under test.
+
+* In lab mode it builds an in-process OpenSSL server configured with
+  ``server_groups`` (OpenSSL group names, or None for defaults).
+* Against a live target the server's configuration is fixed, so
+  ``server_groups`` is ignored and each call opens a new TCP connection.
+
+A connect callable may carry a ``server_name`` attribute (the SNI to send;
+None for none).  Tests that need a particular group take ``supported``, the
+groups the sweep found; when a test's group isn't supported it is reported
+as skipped rather than as a pass or a fail.  ``supported=None`` (lab mode)
+means "assume everything".
 """
 
 from __future__ import annotations
@@ -14,14 +25,74 @@ from pathlib import Path
 from typing import Callable
 
 from pqc_bench.engine.extensions import OPENSSL_GROUP_NAMES
-from pqc_bench.engine.handshake import Handshake
-from pqc_bench.engine.transport import MemoryBIOTransport
+from pqc_bench.engine.handshake import Handshake, HandshakeResult
 from pqc_bench.probe import ALL_GROUPS, ProbeTestResult
-from pqc_bench.probe.lab import make_lab_server, _make_pump
 from pqc_bench.tls.certs import CertChain
 
 # TCP initial congestion window (RFC 6928)
 INITIAL_CWND_BYTES = 14_480
+
+# Groups carrying an ML-KEM share, in the order tests prefer them.
+_MLKEM_GROUPS = [
+    'X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024',
+    'MLKEM768', 'MLKEM1024',
+]
+
+
+def _handshake(connect: Callable, group: str, **kwargs) -> HandshakeResult:
+    """One engine-client handshake over a fresh connection."""
+    transport = connect(OPENSSL_GROUP_NAMES.get(group, group))
+    try:
+        return Handshake(
+            transport=transport, role='client',
+            server_name=getattr(connect, 'server_name', 'localhost'),
+            **kwargs,
+        ).execute()
+    finally:
+        transport.close()
+
+
+def _still_serving(connect: Callable, group: str) -> bool:
+    """After a malformed handshake, does the server still complete a valid one?
+
+    A failed handshake only shows the server *rejected* the bad input if the
+    server is still there.  A server that crashed, or a proxy in front of a
+    dead backend that accepts TCP and closes, looks exactly like a rejection.
+    """
+    try:
+        return _handshake(connect, group, groups=[group]).success
+    except Exception:
+        return False
+
+
+_NOT_SERVING = (
+    'the server stopped completing valid handshakes afterwards, so the '
+    'failure may be a crash rather than a rejection'
+)
+
+
+def _pick(supported: list[str] | None, preferred: list[str]) -> str | None:
+    if supported is None:
+        return preferred[0]
+    return next((g for g in preferred if g in supported), None)
+
+
+def _skipped(name: str, why: str) -> ProbeTestResult:
+    return ProbeTestResult(
+        test_name=name, passed=None, detail=f'Skipped: {why}',
+        negotiated_group=None, server_sigalg=None,
+        client_to_server_bytes=0, server_to_client_bytes=0,
+        error=None, metadata={'skipped': True},
+    )
+
+
+def _errored(name: str, e: Exception) -> ProbeTestResult:
+    return ProbeTestResult(
+        test_name=name, passed=False, detail=str(e),
+        negotiated_group=None, server_sigalg=None,
+        client_to_server_bytes=0, server_to_client_bytes=0,
+        error=str(e),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -29,30 +100,25 @@ INITIAL_CWND_BYTES = 14_480
 # ---------------------------------------------------------------------------
 
 def test_group_negotiation_sweep(
-    make_server_fn: Callable,
-    chain: CertChain,
+    connect: Callable,
+    chain: CertChain | None = None,
 ) -> ProbeTestResult:
-    """Iterate ALL_GROUPS and test which ones OpenSSL can negotiate."""
+    """Offer each group on its own and record which ones the server completes."""
     supported: list[str] = []
     unsupported: list[str] = []
+    connect_errors: list[str] = []
 
     for group in ALL_GROUPS:
         try:
-            ossl_name = OPENSSL_GROUP_NAMES.get(group, group)
-            ssl_obj, s_in, s_out = make_server_fn(ossl_name)
-            transport = MemoryBIOTransport(
-                peer_in=s_in, peer_out=s_out, pump_fn=_make_pump(ssl_obj),
-            )
-            hs = Handshake(
-                transport=transport, role='client', groups=[group],
-            )
-            result = hs.execute()
-            if result.success:
-                supported.append(group)
-            else:
-                unsupported.append(group)
+            result = _handshake(connect, group, groups=[group])
+        except OSError as e:          # could not even open the connection
+            unsupported.append(group)
+            connect_errors.append(str(e))
+            continue
         except Exception:
             unsupported.append(group)
+            continue
+        (supported if result.success else unsupported).append(group)
 
     return ProbeTestResult(
         test_name='group_negotiation',
@@ -66,6 +132,7 @@ def test_group_negotiation_sweep(
         metadata={
             'supported_groups': supported,
             'unsupported_groups': unsupported,
+            'connect_errors': connect_errors,
         },
     )
 
@@ -75,22 +142,32 @@ def test_group_negotiation_sweep(
 # ---------------------------------------------------------------------------
 
 def test_hrr(
-    make_server_fn: Callable,
-    chain: CertChain,
+    connect: Callable,
+    chain: CertChain | None = None,
+    *,
+    supported: list[str] | None = None,
 ) -> ProbeTestResult:
-    """Test whether the server sends HRR when preferred group has no key share."""
+    """Offer X25519MLKEM768 first but send only an X25519 key share.
+
+    A server that prefers the hybrid should ask for its key share with a
+    HelloRetryRequest; one that takes X25519 straight away has settled for
+    classical key exchange.
+    """
+    if supported is not None and 'X25519MLKEM768' not in supported:
+        return _skipped('hrr', 'server does not negotiate X25519MLKEM768')
     try:
-        ssl_obj, s_in, s_out = make_server_fn('X25519MLKEM768:X25519')
-        transport = MemoryBIOTransport(
-            peer_in=s_in, peer_out=s_out, pump_fn=_make_pump(ssl_obj),
-        )
-        hs = Handshake(
-            transport=transport,
-            role='client',
-            groups=['X25519MLKEM768', 'X25519'],
-            key_share_groups=['X25519'],
-        )
-        result = hs.execute()
+        # In lab mode the server is configured to prefer the hybrid.
+        transport_groups = 'X25519MLKEM768:X25519'
+        transport = connect(transport_groups)
+        try:
+            result = Handshake(
+                transport=transport, role='client',
+                groups=['X25519MLKEM768', 'X25519'],
+                key_share_groups=['X25519'],
+                server_name=getattr(connect, 'server_name', 'localhost'),
+            ).execute()
+        finally:
+            transport.close()
 
         if result.negotiated_group and result.negotiated_group.startswith('HRR:'):
             return ProbeTestResult(
@@ -107,13 +184,16 @@ def test_hrr(
                 error=None,
                 metadata={'hrr_detected': True},
             )
-        elif result.success:
+        if result.success:
+            # The server supports the hybrid but settled for classical
+            # rather than asking for the hybrid key share: a silent
+            # downgrade.  Flagged, not failed: it is legal TLS.
             return ProbeTestResult(
                 test_name='hrr',
-                passed=True,
+                passed=None,
                 detail=(
-                    f'Server accepted {result.negotiated_group} without HRR '
-                    f'(openssl#34325)'
+                    f'Server accepted {result.negotiated_group} without asking '
+                    f'for X25519MLKEM768: silent downgrade (see openssl#34325)'
                 ),
                 negotiated_group=result.negotiated_group,
                 server_sigalg=result.server_sigalg,
@@ -122,24 +202,18 @@ def test_hrr(
                 error=None,
                 metadata={'hrr_detected': False},
             )
-        else:
-            return ProbeTestResult(
-                test_name='hrr',
-                passed=False,
-                detail=f'Handshake failed: {result.error}',
-                negotiated_group=None,
-                server_sigalg=None,
-                client_to_server_bytes=result.client_to_server_bytes,
-                server_to_client_bytes=result.server_to_client_bytes,
-                error=result.error,
-            )
-    except Exception as e:
         return ProbeTestResult(
-            test_name='hrr', passed=False, detail=str(e),
-            negotiated_group=None, server_sigalg=None,
-            client_to_server_bytes=0, server_to_client_bytes=0,
-            error=str(e),
+            test_name='hrr',
+            passed=False,
+            detail=f'Handshake failed: {result.error}',
+            negotiated_group=None,
+            server_sigalg=None,
+            client_to_server_bytes=result.client_to_server_bytes,
+            server_to_client_bytes=result.server_to_client_bytes,
+            error=result.error,
         )
+    except Exception as e:
+        return _errored('hrr', e)
 
 
 # ---------------------------------------------------------------------------
@@ -147,24 +221,19 @@ def test_hrr(
 # ---------------------------------------------------------------------------
 
 def test_split_clienthello(
-    make_server_fn: Callable,
-    chain: CertChain,
+    connect: Callable,
+    chain: CertChain | None = None,
+    *,
+    supported: list[str] | None = None,
 ) -> ProbeTestResult:
     """Test that a split + padded ClientHello still completes."""
+    group = _pick(supported, _MLKEM_GROUPS)
+    if group is None:
+        return _skipped('split_clienthello', 'server negotiates no ML-KEM group')
     try:
-        ssl_obj, s_in, s_out = make_server_fn('X25519MLKEM768')
-        transport = MemoryBIOTransport(
-            peer_in=s_in, peer_out=s_out, pump_fn=_make_pump(ssl_obj),
+        result = _handshake(
+            connect, group, groups=[group], split_client_hello=100, padding=512,
         )
-        hs = Handshake(
-            transport=transport,
-            role='client',
-            groups=['X25519MLKEM768'],
-            split_client_hello=100,
-            padding=512,
-        )
-        result = hs.execute()
-
         return ProbeTestResult(
             test_name='split_clienthello',
             passed=result.success,
@@ -180,23 +249,32 @@ def test_split_clienthello(
             error=None if result.success else result.error,
         )
     except Exception as e:
-        return ProbeTestResult(
-            test_name='split_clienthello', passed=False, detail=str(e),
-            negotiated_group=None, server_sigalg=None,
-            client_to_server_bytes=0, server_to_client_bytes=0,
-            error=str(e),
-        )
+        return _errored('split_clienthello', e)
 
 
 # ---------------------------------------------------------------------------
 # (d) Modulus check (invalid ML-KEM encapsulation key)
 # ---------------------------------------------------------------------------
 
+def _with_invalid_ek(group: str, invalid_ek: bytes) -> Callable[[bytes], bytes]:
+    """Replace the ML-KEM-768 part of *group*'s key share with *invalid_ek*."""
+    if group == 'X25519MLKEM768':          # ML-KEM first, then X25519
+        return lambda ks: invalid_ek + ks[len(invalid_ek):]
+    if group == 'SecP256r1MLKEM768':       # ECDHE first (RFC 10024)
+        return lambda ks: ks[:len(ks) - len(invalid_ek)] + invalid_ek
+    return lambda ks: invalid_ek          # MLKEM768
+
+
 def test_modulus_check(
-    make_server_fn: Callable,
-    chain: CertChain,
+    connect: Callable,
+    chain: CertChain | None = None,
+    *,
+    supported: list[str] | None = None,
 ) -> ProbeTestResult:
     """Test that the server rejects an ML-KEM key with coefficient >= q."""
+    group = _pick(supported, ['MLKEM768', 'X25519MLKEM768', 'SecP256r1MLKEM768'])
+    if group is None:
+        return _skipped('modulus_check', 'server negotiates no ML-KEM-768 group')
     try:
         from pqc_bench.mlkem.encoding import byte_decode, byte_encode
         from pqc_bench.mlkem.kem import MLKEM768, keygen as mlkem_keygen
@@ -205,22 +283,24 @@ def test_modulus_check(
         ek, _dk = mlkem_keygen(MLKEM768)
         coeffs = byte_decode(12, ek[:384])
         coeffs[0] = 3329  # >= q, invalid
-        modified_chunk = byte_encode(12, coeffs)
-        invalid_ek = modified_chunk + ek[384:]
+        invalid_ek = byte_encode(12, coeffs) + ek[384:]
 
-        ssl_obj, s_in, s_out = make_server_fn('MLKEM768')
-        transport = MemoryBIOTransport(
-            peer_in=s_in, peer_out=s_out, pump_fn=_make_pump(ssl_obj),
+        result = _handshake(
+            connect, group, groups=[group],
+            mutators={'key_share': _with_invalid_ek(group, invalid_ek)},
         )
-        hs = Handshake(
-            transport=transport,
-            role='client',
-            groups=['MLKEM768'],
-            mutators={'key_share': lambda ks: invalid_ek},
-        )
-        result = hs.execute()
 
         rejected = not result.success
+        if rejected and not _still_serving(connect, group):
+            return ProbeTestResult(
+                test_name='modulus_check', passed=False,
+                detail=f'Inconclusive: invalid ML-KEM key failed, but {_NOT_SERVING}',
+                negotiated_group=None, server_sigalg=None,
+                client_to_server_bytes=result.client_to_server_bytes,
+                server_to_client_bytes=result.server_to_client_bytes,
+                error=result.error,
+                metadata={'server_rejected': None, 'group': group, 'server_error': result.error},
+            )
         return ProbeTestResult(
             test_name='modulus_check',
             passed=rejected,
@@ -235,15 +315,11 @@ def test_modulus_check(
             client_to_server_bytes=result.client_to_server_bytes,
             server_to_client_bytes=result.server_to_client_bytes,
             error=None,
-            metadata={'server_rejected': rejected},
+            metadata={'server_rejected': rejected, 'group': group,
+                      'server_error': result.error},
         )
     except Exception as e:
-        return ProbeTestResult(
-            test_name='modulus_check', passed=False, detail=str(e),
-            negotiated_group=None, server_sigalg=None,
-            client_to_server_bytes=0, server_to_client_bytes=0,
-            error=str(e),
-        )
+        return _errored('modulus_check', e)
 
 
 # ---------------------------------------------------------------------------
@@ -251,76 +327,71 @@ def test_modulus_check(
 # ---------------------------------------------------------------------------
 
 def test_wrong_length(
-    make_server_fn: Callable,
-    chain: CertChain,
+    connect: Callable,
+    chain: CertChain | None = None,
+    *,
+    supported: list[str] | None = None,
 ) -> ProbeTestResult:
     """Test that the server rejects truncated / all-zero key shares."""
+    hybrid = _pick(supported, _MLKEM_GROUPS)
+    x25519 = _pick(supported, ['X25519'])
+    if hybrid is None and x25519 is None:
+        return _skipped('wrong_length', 'server negotiates neither ML-KEM nor X25519')
     try:
-        # Sub-test 1: truncated hybrid key share
-        ssl_obj, s_in, s_out = make_server_fn('X25519MLKEM768')
-        transport = MemoryBIOTransport(
-            peer_in=s_in, peer_out=s_out, pump_fn=_make_pump(ssl_obj),
-        )
-        hs = Handshake(
-            transport=transport,
-            role='client',
-            groups=['X25519MLKEM768'],
-            mutators={'key_share': lambda ks: ks[:10]},
-        )
-        r1 = hs.execute()
+        parts: list[str] = []
+        metadata: dict = {}
+        results: list[bool] = []
 
-        # Sub-test 2: all-zero X25519 public key
-        ssl_obj2, s_in2, s_out2 = make_server_fn('X25519')
-        transport2 = MemoryBIOTransport(
-            peer_in=s_in2, peer_out=s_out2, pump_fn=_make_pump(ssl_obj2),
-        )
-        hs2 = Handshake(
-            transport=transport2,
-            role='client',
-            groups=['X25519'],
-            mutators={'key_share': lambda ks: b'\x00' * 32},
-        )
-        r2 = hs2.execute()
+        inconclusive = False
 
-        both_failed = not r1.success and not r2.success
+        def subtest(label: str, key: str, group: str, mutate) -> None:
+            nonlocal inconclusive
+            r = _handshake(connect, group, groups=[group],
+                           mutators={'key_share': mutate})
+            if not r.success and not _still_serving(connect, group):
+                inconclusive = True
+                metadata[key] = None
+                parts.append(f'{label}: inconclusive')
+                return
+            metadata[key] = not r.success
+            results.append(not r.success)
+            parts.append(f'{label}: {"rejected" if not r.success else "accepted"}')
+
+        if hybrid is not None:
+            subtest('Truncated', 'truncated_rejected', hybrid, lambda ks: ks[:10])
+        if x25519 is not None:
+            subtest('All-zero', 'allzero_rejected', 'X25519', lambda ks: b'\x00' * 32)
+
+        detail = ', '.join(parts)
+        if inconclusive:
+            detail += f' ({_NOT_SERVING})'
         return ProbeTestResult(
             test_name='wrong_length',
-            passed=both_failed,
-            detail=(
-                f'Truncated: {"rejected" if not r1.success else "accepted"}, '
-                f'All-zero: {"rejected" if not r2.success else "accepted"}'
-            ),
+            passed=bool(results) and all(results) and not inconclusive,
+            detail=detail,
             negotiated_group=None,
             server_sigalg=None,
             client_to_server_bytes=0,
             server_to_client_bytes=0,
             error=None,
-            metadata={
-                'truncated_rejected': not r1.success,
-                'allzero_rejected': not r2.success,
-            },
+            metadata=metadata,
         )
     except Exception as e:
-        return ProbeTestResult(
-            test_name='wrong_length', passed=False, detail=str(e),
-            negotiated_group=None, server_sigalg=None,
-            client_to_server_bytes=0, server_to_client_bytes=0,
-            error=str(e),
-        )
+        return _errored('wrong_length', e)
 
 
 # ---------------------------------------------------------------------------
 # (f) P-256 CA detection
 # ---------------------------------------------------------------------------
 
-def test_p256_ca_detection(chain: CertChain) -> ProbeTestResult:
-    """Detect P-256 keys in the certificate chain."""
+def test_p256_ca_detection(chain: CertChain | bytes) -> ProbeTestResult:
+    """Detect P-256 keys in a certificate chain (a CertChain or PEM bytes)."""
     try:
         from cryptography import x509
         from cryptography.hazmat.primitives.asymmetric import ec
 
         p256_certs: list[str] = []
-        pem = chain.chain_pem
+        pem = chain if isinstance(chain, bytes) else chain.chain_pem
         begin = b'-----BEGIN CERTIFICATE-----'
         end_marker = b'-----END CERTIFICATE-----'
         cert_index = 0
@@ -355,12 +426,7 @@ def test_p256_ca_detection(chain: CertChain) -> ProbeTestResult:
             metadata={'p256_certs': p256_certs},
         )
     except Exception as e:
-        return ProbeTestResult(
-            test_name='p256_ca_detection', passed=False, detail=str(e),
-            negotiated_group=None, server_sigalg=None,
-            client_to_server_bytes=0, server_to_client_bytes=0,
-            error=str(e),
-        )
+        return _errored('p256_ca_detection', e)
 
 
 # ---------------------------------------------------------------------------
@@ -368,21 +434,17 @@ def test_p256_ca_detection(chain: CertChain) -> ProbeTestResult:
 # ---------------------------------------------------------------------------
 
 def test_flight_size(
-    make_server_fn: Callable,
-    chain: CertChain,
+    connect: Callable,
+    chain: CertChain | None = None,
+    *,
+    supported: list[str] | None = None,
 ) -> ProbeTestResult:
     """Measure server-to-client bytes and check against CWND thresholds."""
+    group = _pick(supported, _MLKEM_GROUPS)
+    if group is None:
+        return _skipped('flight_size', 'server negotiates no ML-KEM group')
     try:
-        ssl_obj, s_in, s_out = make_server_fn('X25519MLKEM768')
-        transport = MemoryBIOTransport(
-            peer_in=s_in, peer_out=s_out, pump_fn=_make_pump(ssl_obj),
-        )
-        hs = Handshake(
-            transport=transport,
-            role='client',
-            groups=['X25519MLKEM768'],
-        )
-        result = hs.execute()
+        result = _handshake(connect, group, groups=[group])
 
         c2s = result.client_to_server_bytes
         s2c = result.server_to_client_bytes
@@ -395,8 +457,12 @@ def test_flight_size(
             thresholds.append('QUIC 3x amplification')
 
         detail = f'S\u2192C: {s2c:,d} bytes, C\u2192S: {c2s:,d} bytes'
+        if supported is not None:
+            detail += f' ({group})'
         if thresholds:
             detail += f' \u2014 exceeds {", ".join(thresholds)}'
+        if not result.success:
+            detail = f'Handshake failed ({result.error}); {detail}'
 
         return ProbeTestResult(
             test_name='flight_size',
@@ -408,6 +474,7 @@ def test_flight_size(
             server_to_client_bytes=s2c,
             error=None if result.success else result.error,
             metadata={
+                'group': group,
                 'server_to_client_bytes': s2c,
                 'client_to_server_bytes': c2s,
                 'initial_cwnd_bytes': INITIAL_CWND_BYTES,
@@ -417,12 +484,7 @@ def test_flight_size(
             },
         )
     except Exception as e:
-        return ProbeTestResult(
-            test_name='flight_size', passed=False, detail=str(e),
-            negotiated_group=None, server_sigalg=None,
-            client_to_server_bytes=0, server_to_client_bytes=0,
-            error=str(e),
-        )
+        return _errored('flight_size', e)
 
 
 # ---------------------------------------------------------------------------
@@ -430,7 +492,7 @@ def test_flight_size(
 # ---------------------------------------------------------------------------
 
 def test_tls12_fallback(chain: CertChain) -> ProbeTestResult:
-    """Test whether a TLS 1.2-only server accepts the connection."""
+    """Lab: check that a TLS 1.2-only server is detected as accepting TLS 1.2."""
     try:
         tmp = Path(tempfile.mkdtemp(prefix='pqcprobe_'))
         try:
@@ -491,11 +553,12 @@ def test_tls12_fallback(chain: CertChain) -> ProbeTestResult:
                 break
 
         success = client_done and server_done
+        # Same reading as a live target: accepting TLS 1.2 is flagged.
         return ProbeTestResult(
             test_name='tls12_fallback',
-            passed=success,
+            passed=None if success else False,
             detail=(
-                'TLS 1.2 handshake completed successfully'
+                'Endpoint accepts TLS 1.2 (classical key exchange only on that path)'
                 if success
                 else 'TLS 1.2 handshake failed'
             ),
@@ -504,12 +567,7 @@ def test_tls12_fallback(chain: CertChain) -> ProbeTestResult:
             client_to_server_bytes=0,
             server_to_client_bytes=0,
             error=None if success else 'Handshake incomplete',
-            metadata={'tls_version': '1.2'},
+            metadata={'tls_version': '1.2', 'tls12_accepted': success},
         )
     except Exception as e:
-        return ProbeTestResult(
-            test_name='tls12_fallback', passed=False, detail=str(e),
-            negotiated_group=None, server_sigalg=None,
-            client_to_server_bytes=0, server_to_client_bytes=0,
-            error=str(e),
-        )
+        return _errored('tls12_fallback', e)

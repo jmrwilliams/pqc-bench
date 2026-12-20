@@ -26,21 +26,11 @@ from pqc_bench.engine.scope import ScopeConfig
 from pqc_bench.engine.transport import SocketTransport
 from pqc_bench.tls.certs import ecdsa_chain
 
-_LOOPBACK = ("127.0.0.1", "::1", "localhost")
+from pqc_bench.engine.scope import is_loopback  # noqa: F401  (re-exported)
 
 
 class ClientStopped(Exception):
     """The client under test stopped connecting before the sweep finished."""
-
-
-def is_loopback(host: str) -> bool:
-    import ipaddress
-    if host in _LOOPBACK:
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
 
 
 class ListeningClient:
